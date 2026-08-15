@@ -77,8 +77,10 @@ The status must report configured and healthy before acceptance testing.
 
 ## 5. Three-question acceptance smoke test
 
-Use synthetic data and wait about nine seconds between questions so the free
-Gemini quota has room for background qualification.
+Use the checked-in
+[`scripts/evaluation-questions.preview-smoke.synthetic.json`](../scripts/evaluation-questions.preview-smoke.synthetic.json)
+fixture with synthetic data, and wait about nine seconds between questions so
+the free Gemini quota has room for background qualification.
 
 1. Ask one knowledge question. Verify streamed text appears, citations are
    correct, and one usage reservation is created.

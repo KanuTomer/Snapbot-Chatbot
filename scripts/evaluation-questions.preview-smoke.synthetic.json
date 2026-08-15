@@ -1,0 +1,17 @@
+[
+  {
+    "question": "Can customer-support teams use the hiring workflow?",
+    "expectedKind": "answer",
+    "expectedCitation": true
+  },
+  {
+    "question": "Can customer-support teams use the hiring workflow?",
+    "expectedKind": "answer",
+    "expectedCitation": true
+  },
+  {
+    "question": "Which restaurant should I visit in Mumbai tonight?",
+    "expectedKind": "no_answer",
+    "expectedCitation": false
+  }
+]
