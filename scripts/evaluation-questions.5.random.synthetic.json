@@ -1,0 +1,7 @@
+[
+  { "question": "Can customer-support teams use the hiring workflow?", "expectedKind": "answer", "expectedCitation": true },
+  { "question": "Summarize the structured interview approach.", "expectedKind": "answer", "expectedCitation": true },
+  { "question": "Are the questions tailored to each role?", "expectedKind": "answer", "expectedCitation": true },
+  { "question": "Should people remain responsible for final hiring outcomes?", "expectedKind": "answer", "expectedCitation": true },
+  { "question": "How are candidates scored consistently?", "expectedKind": "answer", "expectedCitation": true }
+]

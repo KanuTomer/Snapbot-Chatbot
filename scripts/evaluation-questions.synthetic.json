@@ -1,0 +1,22 @@
+[
+  {
+    "question": "How does LitmusTest Synthetic help teams compare candidates fairly?",
+    "expectedKind": "answer",
+    "expectedCitation": true
+  },
+  {
+    "question": "What hiring workflows are supported for high-volume recruiting?",
+    "expectedKind": "answer",
+    "expectedCitation": true
+  },
+  {
+    "question": "What responsible-use safeguards should hiring teams follow?",
+    "expectedKind": "answer",
+    "expectedCitation": true
+  },
+  {
+    "question": "Thanks!",
+    "expectedKind": "answer",
+    "expectedCitation": false
+  }
+]

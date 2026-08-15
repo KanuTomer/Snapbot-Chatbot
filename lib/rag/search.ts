@@ -1,0 +1,94 @@
+import { embedText } from "@/lib/gemini/embeddings";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { toPgVector } from "@/lib/rag/vector";
+import type { RetrievalResult } from "@/types";
+
+type SearchOptions = {
+  limit?: number;
+  threshold?: number;
+  importJobId?: string;
+  apiKey?: string;
+  onTiming?: (part: "embed" | "search", ms: number) => void;
+};
+
+type MatchRow = {
+  id: string;
+  content: string;
+  chunk_index: number;
+  page_title: string | null;
+  page_url: string;
+  imported_page_id: string;
+  import_job_id: string;
+  similarity: number;
+};
+
+function dedupeChunks(rows: RetrievalResult[]): RetrievalResult[] {
+  const seenPages = new Set<string>();
+  const seenContent = new Set<string>();
+  const out: RetrievalResult[] = [];
+
+  for (const row of rows) {
+    const contentKey = row.content.slice(0, 160).toLowerCase();
+    if (seenPages.has(row.importedPageId) && seenContent.has(contentKey)) {
+      continue;
+    }
+    seenPages.add(row.importedPageId);
+    seenContent.add(contentKey);
+    out.push(row);
+  }
+
+  return out;
+}
+
+export async function searchSimilarChunks(
+  orgId: string,
+  query: string,
+  options: SearchOptions = {}
+): Promise<RetrievalResult[]> {
+  const { limit = 5, threshold = 0.0, importJobId, apiKey, onTiming } = options;
+
+  const embedStart = performance.now();
+  const queryEmbedding = await embedText(query, "query", apiKey);
+  onTiming?.("embed", Math.round(performance.now() - embedStart));
+
+  const searchStart = performance.now();
+  // Every caller authorizes the organization before retrieval. Use the
+  // service-role client here so public widgets do not depend on a browser
+  // session and the vector RPC can remain unavailable to anon clients.
+  const supabase = createAdminClient();
+
+  const { data, error } = await supabase.rpc("match_document_chunks", {
+    query_embedding: toPgVector(queryEmbedding),
+    match_organization_id: orgId,
+    match_count: limit,
+    match_threshold: threshold,
+    filter_import_job_id: importJobId ?? undefined,
+  });
+  onTiming?.("search", Math.round(performance.now() - searchStart));
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  const rows = (data ?? []) as MatchRow[];
+
+  const mapped = rows.map((row) => ({
+    id: row.id,
+    content: row.content,
+    chunkIndex: row.chunk_index,
+    pageTitle: row.page_title,
+    pageUrl: row.page_url,
+    importedPageId: row.imported_page_id,
+    importJobId: row.import_job_id,
+    similarity: row.similarity,
+  }));
+
+  const deduped = dedupeChunks(mapped);
+
+  // Early accept: if top hit is very strong, keep top results only (no expand)
+  if (deduped[0]?.similarity >= 0.85) {
+    return deduped.slice(0, Math.min(limit, 3));
+  }
+
+  return deduped.slice(0, limit);
+}

@@ -1,0 +1,222 @@
+import { randomUUID } from "node:crypto";
+
+import { shouldExposeBenchmarkTimings } from "@/lib/api/benchmark-access";
+import { widgetCorsPreflightResponse, widgetCorsResponse } from "@/lib/api/cors";
+import { resolveWidgetCorsOrigins } from "@/lib/api/widget-cors-policy";
+import {
+  verifyWidgetChatContext,
+  WidgetChatSecurityError,
+} from "@/lib/api/widget-chat-security";
+import { executeChatAnswer } from "@/lib/chat/answer";
+import { detectLanguage, getServiceUnavailableMessage } from "@/lib/chat/language";
+import { toLegacyPublicChatCitations } from "@/lib/chat/public-citations";
+import { createChatRequestPerf } from "@/lib/chat/request-perf";
+import {
+  ChatPreparationError,
+  completeChatRequest,
+  prepareWidgetChat,
+  releaseChatRequest,
+  scheduleImmediatePostprocess,
+} from "@/lib/chat/runtime-context";
+import { classifyProviderFailure } from "@/lib/providers/provider-error";
+import { reportProviderError } from "@/lib/providers/report-provider-error";
+import { widgetChatSchema } from "@/lib/validations/widget";
+import type { ChatTimingDetails } from "@/types";
+
+function publicPreparationMessage(status: number): string {
+  if (status === 401) return "Invalid widget credentials or session.";
+  if (status === 403) return "This widget is not available on this website.";
+  if (status === 409) return "Another message is still being processed.";
+  if (status === 429) return "Too many requests. Please try again shortly.";
+  return "Chat is temporarily unavailable.";
+}
+
+export async function OPTIONS(request: Request) {
+  return widgetCorsPreflightResponse(request, await resolveWidgetCorsOrigins(request));
+}
+
+export async function POST(request: Request) {
+  const requestId = randomUUID();
+  const orgId = request.headers.get("X-Org-Id");
+  const widgetKey = request.headers.get("X-Widget-Key");
+  const respond = (
+    body: unknown,
+    status: number,
+    headers?: Record<string, string>,
+    approvedOrigins?: Iterable<string>,
+  ) => widgetCorsResponse(body, status, headers, request, approvedOrigins);
+
+  if (!orgId || !widgetKey) {
+    return respond({ error: "Widget credentials are required." }, 400, {
+      "X-Request-Id": requestId,
+    });
+  }
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return respond({ error: "Invalid request body." }, 400, {
+      "X-Request-Id": requestId,
+    });
+  }
+  const parsed = widgetChatSchema.safeParse(body);
+  if (!parsed.success) {
+    return respond({ error: parsed.error.issues[0].message }, 400, {
+      "X-Request-Id": requestId,
+    });
+  }
+
+  const language = detectLanguage(parsed.data.question, parsed.data.browserLocale);
+  const perf = createChatRequestPerf(requestId, "widget_json", orgId);
+  let security;
+  try {
+    security = verifyWidgetChatContext({
+      request,
+      organizationId: orgId,
+      visitorId: parsed.data.visitorId,
+      sessionId: parsed.data.sessionId,
+    });
+  } catch (error) {
+    if (error instanceof WidgetChatSecurityError) {
+      return respond({ error: publicPreparationMessage(error.status) }, error.status, {
+        "X-Request-Id": requestId,
+      });
+    }
+    console.error(`[widget-chat:${requestId}] security validation failed`, error);
+    return respond({ error: "Chat is temporarily unavailable." }, 503, {
+      "X-Request-Id": requestId,
+    });
+  }
+
+  let runtime;
+  try {
+    runtime = await perf.measure("prepare", () =>
+      prepareWidgetChat({
+        requestId,
+        orgId,
+        widgetKey,
+        origin: security.origin,
+        widgetKeyVersion: security.widgetKeyVersion,
+        visitorId: security.visitorId,
+        sessionId: security.sessionId,
+        ipHash: security.ipHash,
+        sessionHash: security.sessionHash,
+      })
+    );
+  } catch (error) {
+    if (error instanceof ChatPreparationError) {
+      const headers: Record<string, string> = { "X-Request-Id": requestId };
+      if (error.retryAfterSeconds) headers["Retry-After"] = String(error.retryAfterSeconds);
+      return respond({ error: publicPreparationMessage(error.status) }, error.status, headers);
+    }
+    console.error(`[widget-chat:${requestId}] preparation failed`, error);
+    return respond({ error: "Chat is temporarily unavailable.", requestId }, 503, {
+      "X-Request-Id": requestId,
+    });
+  }
+
+  try {
+    const execution = await perf.measure("answer", () =>
+      executeChatAnswer(orgId, parsed.data.question, {
+        model: runtime.chatModel,
+        apiKey: runtime.geminiApiKey,
+        knowledgeRevision: runtime.knowledgeRevision,
+        conversationState: runtime.conversationState,
+        browserLocale: parsed.data.browserLocale,
+        billingUserId: runtime.billingUserId,
+        history: {
+          sessionId: security.sessionId,
+          visitorId: security.visitorId,
+          source: "widget",
+        },
+      })
+    );
+    const settlementStart = performance.now();
+    await completeChatRequest({
+      requestId,
+      response: execution.response,
+      state: execution.settlementState,
+      postprocess: execution.postprocess,
+    });
+    const settlement = Math.round(performance.now() - settlementStart);
+    scheduleImmediatePostprocess();
+
+    const cacheStatus = execution.timings.skippedRag
+      ? "skip"
+      : execution.timings.cacheHit
+        ? "hit"
+        : "miss";
+    const timing: ChatTimingDetails = {
+      prepare: runtime.timings.total,
+      state: execution.timings.state,
+      cache: execution.timings.cacheLookup,
+      cacheStatus,
+      embedding: execution.timings.embed,
+      search: execution.timings.search,
+      geminiFirstToken: execution.timings.geminiFirstToken,
+      geminiFull: execution.timings.geminiFull,
+      composition: execution.timings.compose,
+      settlement,
+    };
+    const exposeTimings = shouldExposeBenchmarkTimings(request);
+    const publicResponse = {
+      ...execution.response,
+      citations: toLegacyPublicChatCitations(execution.response.citations),
+      ...(exposeTimings ? { timing } : {}),
+    };
+    perf.log({ success: true, kind: execution.response.kind, ...timing });
+    return respond(
+      publicResponse,
+      200,
+      {
+        "X-Request-Id": requestId,
+        ...(exposeTimings
+          ? {
+              "Server-Timing": `total;dur=${perf.snapshot().totalMs}`,
+              "X-Chat-Cache": cacheStatus,
+              "X-Chat-Timing": JSON.stringify(timing),
+            }
+          : {}),
+      },
+      [security.origin],
+    );
+  } catch (error) {
+    try {
+      await releaseChatRequest(requestId, "response_failed");
+    } catch (releaseError) {
+      console.error(`[widget-chat:${requestId}] reservation release failed`, releaseError);
+    }
+    const providerError = classifyProviderFailure(error);
+    if (providerError) {
+      reportProviderError({
+        provider: providerError.provider,
+        operation: providerError.operation,
+        error: providerError,
+        requestId,
+      });
+      perf.log({ success: false, code: "provider_error" });
+      return respond(
+        {
+          answer: getServiceUnavailableMessage(language),
+          citations: [],
+          available: false,
+          language,
+          kind: "service_unavailable",
+        },
+        200,
+        { "X-Request-Id": requestId },
+        [security.origin],
+      );
+    }
+
+    console.error(`[widget-chat:${requestId}] request failed`, error);
+    perf.log({ success: false, code: "internal_error" });
+    return respond(
+      { error: "Chat is temporarily unavailable.", requestId },
+      500,
+      { "X-Request-Id": requestId },
+      [security.origin],
+    );
+  }
+}

@@ -1,0 +1,10 @@
+.benchmark
+.env*
+!.env.example
+.next
+node_modules
+coverage
+supabase/.temp
+supabase/.branches
+supabase/.env
+*.tsbuildinfo
