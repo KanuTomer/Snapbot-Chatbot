@@ -1,75 +1,103 @@
-# SnapBot Production Checklist
+# SnapBot Mumbai Preview Handoff
 
-For a complete product reference covering every feature, flow, and API route, see [workingDoc.md](./workingDoc.md).
+Use this checklist to replace the legacy chatbot with the optimized build in a
+**Mumbai Preview only**. Do not promote the Preview to production, change the
+live bot, or touch the Seoul Supabase project as part of this process.
 
-## Required environment variables
+The source of truth is the `main` branch, commit `c4a4642`. The preview must
+use Vercel Mumbai (`bom1`, already set in `vercel.json`) and the existing
+Mumbai Supabase project.
 
-| Variable | Purpose |
-|----------|---------|
-| `NEXT_PUBLIC_APP_URL` | Public app URL (embed script, OAuth redirects, API docs) |
-| `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon key |
-| `SUPABASE_SERVICE_ROLE_KEY` | Admin client (billing, API tokens, rate limits) |
-| `ENCRYPTION_SECRET` | Encrypt platform provider keys and BYOK keys at rest |
-| `RAZORPAY_KEY_ID` | Payment checkout |
-| `RAZORPAY_KEY_SECRET` | Payment API |
-| `RAZORPAY_WEBHOOK_SECRET` | Webhook signature verification |
-| `CRON_SECRET` | Protects `/api/cron/billing` |
-| `RESEND_API_KEY` | Team invite emails and provider error alerts (optional; dev logs if unset) |
-| `EMAIL_FROM` | Sender for invite emails |
-| `SUPPORT_EMAIL` | Fallback if admin support email not set |
+For a product and architecture reference, see [workingDoc.md](./workingDoc.md).
+For the benchmark result, see [CHATBOT_IMPROVEMENTS_REPORT.md](./CHATBOT_IMPROVEMENTS_REPORT.md).
 
-### Platform provider keys (database, not env)
+## 1. Verify the database before deployment
 
-Configure active **Gemini** and **Firecrawl** keys in **Admin → Provider Keys** (`/admin/provider-keys`). Managed-plan AI and all website crawls use these encrypted DB keys. BYOK users supply their own Gemini key in Settings → API Keys.
+From the repository root, link only the Mumbai project and run:
 
-### Optional
+```powershell
+npx supabase migration list --linked
+npx supabase db lint --linked --schema public
+```
 
-| Variable | Default | Purpose |
-|----------|---------|---------|
-| `RAZORPAY_SUBSCRIPTION_CHECKOUT` | `false` | Use Razorpay subscriptions (requires recurring enabled on merchant) |
-| `BILLING_ENFORCEMENT` | enabled | Set `false` to disable usage limits (dev only) |
-| `API_RATE_LIMIT_CHAT_PER_MIN` | `20` | Chat burst limit per token |
-| `API_RATE_LIMIT_READ_PER_MIN` | `60` | Read burst limit per token |
-| `API_RATE_LIMIT_ORG_CHAT_PER_MIN` | `40` | Org-wide chat burst limit |
-| `PROVIDER_ALERT_EMAIL` | `anshdubey3443@gmail.com` | Recipient for Gemini/Firecrawl error alerts |
+Every local timestamped migration must have an identical remote entry. The
+current Mumbai project is already aligned. Do not run `supabase db reset`, do
+not recreate the project, and do not use the old legacy SQL files as a new
+migration source.
 
-## Database migrations
+## 2. Configure the Vercel Preview environment
 
-Apply in Supabase SQL editor (in order):
+Store values in Vercel's Preview environment or the team's password manager;
+never commit them to `.env*` files.
 
-1. `013_agency_white_label.sql`
-2. `014_agency_api_tokens.sql`
-3. `015_agency_plan_seed.sql`
-4. `016_widget_customization.sql`
-5. `017_api_rate_limits.sql`
-6. `018_widget_launcher_hint.sql` (in `supabase/migrations/`)
-7. `019_user_api_keys_chat_model.sql` — BYOK preferred chat model on `user_api_keys`
+| Variable | Required value / rule |
+|---|---|
+| `NEXT_PUBLIC_APP_URL` | The exact `https://<preview>.vercel.app` origin, without a path or trailing slash. |
+| `NEXT_PUBLIC_SUPABASE_URL` | Existing Mumbai project URL only. |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Existing Mumbai project's anon key. |
+| `SUPABASE_SERVICE_ROLE_KEY` | Existing Mumbai project's service-role key. Server-only. |
+| `ENCRYPTION_SECRET` | The **existing Mumbai value exactly**. Changing it makes encrypted Gemini/Firecrawl keys unreadable. Server-only. |
+| `CRON_SECRET` | A new random value of at least 32 characters. It protects Vercel and queue-worker cron routes. Server-only. |
+| `BENCHMARK_ACCESS_TOKEN` | A new random value of at least 24 characters for Preview access and benchmark timing. Do not set it in production. |
+| `WIDGET_ALLOWED_ORIGINS` | Exact Preview origin; this is only a legacy CORS fallback. The database origin policy remains authoritative. |
+| `PROVIDER_ALERT_EMAIL` | Optional explicit operations mailbox. If unset, provider alerts are intentionally not sent. |
 
-## Pre-launch QA checklist
+Copy the existing Razorpay, Resend, email, Telegram, and other integration
+variables only when those features are being exercised in the Preview. Keep
+`VERCEL_ENV` unmanaged; Vercel sets it automatically.
 
-- [ ] Register new account → trial subscription created with admin trial days
-- [ ] Import website → pages indexed → RAG search works
-- [ ] Generate FAQs → publish → widget shows FAQ chips
-- [ ] Widget embed chat works on external page
-- [ ] Razorpay plan purchase (order checkout) → webhook → active subscription
-- [ ] Billing page shows **Renew plan** for order-based subscriptions
-- [ ] Credit pack purchase adds credits
-- [ ] BYOK plan redirects to API key onboarding without key
-- [ ] Agency plan: create API token → curl chat/knowledge/import endpoints
-- [ ] Rate limit: 21+ chat requests in 1 minute → 429 response
-- [ ] White-label footer appears on widget (agency plan)
-- [ ] Team invite email sends (with Resend configured)
-- [ ] Billing cron: `curl -H "Authorization: Bearer $CRON_SECRET" https://YOUR_APP/api/cron/billing`
-- [ ] Admin settings: trial days, default model, support email affect runtime
-- [ ] Admin → Provider Keys: active Gemini and Firecrawl keys configured
-- [ ] Chat no-answer shows friendly message with contact block (or generic fallback)
-- [ ] Provider error triggers alert email when `RESEND_API_KEY` is set
-- [ ] `npm run build` and `npm test` pass
+## 3. Configure the widget and provider in Mumbai
 
-## Deployment notes
+1. In the organization widget settings, add the exact Preview origin to
+   `approved_origins`. An empty list disables browser widget access.
+2. In **Admin → Provider Keys**, confirm the Gemini provider is active and has
+   status **valid**. The platform key is encrypted in the database, not stored
+   as a Vercel environment variable.
+3. Keep the model on `gemini-3.5-flash-lite`.
 
-- Configure Razorpay webhook URL: `https://YOUR_APP/api/webhooks/razorpay`
-- Vercel cron runs daily at 00:30 UTC (`vercel.json`)
-- Remove any local debug log artifacts before deploy
-- Set `NGROK_DEV_ORIGIN` in `.env.local` when tunneling dev through ngrok (optional)
+## 4. Configure and check durable post-processing
+
+The chat queue must call the Preview worker every minute. On the deployment
+operator's machine, create an uncommitted `.env.chat-postprocess.local` from
+[`scripts/chat-postprocess-cron.env.example`](../scripts/chat-postprocess-cron.env.example):
+
+- `CHAT_POSTPROCESS_EXPECTED_PROJECT_REF` must be the Mumbai project reference.
+- `CHAT_POSTPROCESS_WORKER_ORIGIN` must be the exact Preview origin.
+- `CHAT_POSTPROCESS_WORKER_TOKEN` must exactly equal Preview `CRON_SECRET`.
+- Add `CHAT_POSTPROCESS_VERCEL_BYPASS` only if Vercel Deployment Protection is enabled.
+
+Then run:
+
+```powershell
+npm run cron:chat -- configure
+npm run cron:chat -- status
+```
+
+The status must report configured and healthy before acceptance testing.
+
+## 5. Three-question acceptance smoke test
+
+Use synthetic data and wait about nine seconds between questions so the free
+Gemini quota has room for background qualification.
+
+1. Ask one knowledge question. Verify streamed text appears, citations are
+   correct, and one usage reservation is created.
+2. Repeat that exact question. Verify it is a cache hit and visible text arrives
+   in under one second.
+3. Ask one no-answer question. Verify a safe user-facing fallback with no raw
+   internal error.
+
+After the final turn, confirm the queue drains, the next turn sees the updated
+conversation/lead state, and each successful reply produced one charge only.
+If a check fails, remove the new Preview/embed route and keep the legacy bot in
+place.
+
+## Completion criteria
+
+- `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`, and
+  `npm audit --omit=dev` pass.
+- Migration list and database lint are clean for Mumbai.
+- The Preview build uses `bom1`, has the correct approved origin, and can
+  decrypt the active provider key.
+- The three-question smoke test passes without `service_unavailable`, duplicate
+  billing, or stalled queue work.
