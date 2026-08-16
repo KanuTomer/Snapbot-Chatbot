@@ -1,6 +1,11 @@
-# SnapBot hosted architecture benchmark
+# Optional hosted architecture benchmark
 
-This runbook compares the prior JSON architecture with the optimized SSE architecture on equivalent hosted previews. Local results are useful diagnostics, but they are not accepted as proof of hosted improvement.
+This is an engineering evaluation runbook, not a required installation step.
+It compares a preserved prior JSON implementation with the optimized SSE
+architecture on equivalent synthetic previews. For normal development and
+deployment checks, use the [fast three-question diagnostic](#fast-three-question-diagnostic)
+instead. Local results are useful diagnostics, but they are not accepted as
+proof of hosted improvement.
 
 ## What the tooling measures
 
@@ -23,11 +28,16 @@ For legacy JSON, first visible text is the time at which the complete JSON answe
 
 Raw artifacts contain synthetic questions and exact answers, so they are written below ignored `.benchmark/`. The Markdown report contains aggregates and failures only.
 
-When using the Gemini free tier, preserve the complete 360-turn protocol but run it in daily quota windows if necessary: its enabled qualification pass can take more than 500 generation requests overall. Never disable qualification or silently retry quota failures into a measured block.
+The complete 360-turn protocol below is optional and intended for formal
+architecture comparisons. With Gemini's free tier it can take more than 500
+generation requests, so run it in quota windows if necessary. Never disable
+qualification or silently retry quota failures into a measured block.
 
 ## 1. Preserve and stage the original archive
 
-The repository has no Git history, so an untouched ZIP is the only way to prove the exact prior source. Keep the ZIP outside the repository and save its SHA-256 separately.
+The public repository does not contain the prior archive. Keep an untouched ZIP
+outside the repository and save its SHA-256 separately if you need a controlled
+legacy comparison.
 
 From `C:\Kanu\Kanu(D)\SnapBot-main`:
 
@@ -41,7 +51,10 @@ Get-FileHash -Algorithm SHA256 -LiteralPath 'C:\path\to\original-snapbot.zip'
 
 The script verifies the hash before and after extraction, never writes to the ZIP, refuses to overwrite an existing destination, and extracts only to ignored `.benchmark\legacy-control`. If no trustworthy original hash was recorded previously, a hash calculated now can detect later changes but cannot prove the archive's earlier provenance.
 
-Make compatibility changes only in the extracted copy and record them. For a fair test, limit them to the approved model, Mumbai function region, preview environment wiring, and benchmark timing authorization. Do not alter the original ZIP.
+Make compatibility changes only in the extracted copy and record them. For a
+fair test, limit them to the approved model, aligned function region, preview
+environment wiring, and benchmark timing authorization. Do not alter the
+original ZIP.
 
 ## 2. Create equivalent previews
 
@@ -51,8 +64,8 @@ Use two isolated Vercel Preview projects:
 |---|---|---|
 | Chat transport | Complete JSON | SSE streaming |
 | Pipeline | Original archive or documented `legacy-control` | `optimized` |
-| Function region | `bom1` | `bom1` |
-| Supabase | Same Mumbai synthetic project | Same Mumbai synthetic project |
+| Function region | Same selected region | Same selected region |
+| Supabase | Same synthetic project | Same synthetic project |
 | Gemini | Same key and `gemini-3.5-flash-lite` | Same key and `gemini-3.5-flash-lite` |
 | Runtime/resources | Identical | Identical |
 | Feature flags | Enabled identically | Enabled identically |
@@ -70,7 +83,9 @@ or output artifacts, and do not reuse the SnapBot `BENCHMARK_ACCESS_TOKEN`.
 
 The candidate preview must expose `/api/widget/chat/stream`; the legacy preview must preserve `/api/widget/chat`. Preview-only timing details may be returned through `X-Chat-Timing`, `X-Chat-Cache`, or an SSE `done` timing object, but only when `VERCEL_ENV=preview` and after a constant-time comparison of `X-Benchmark-Token` against `BENCHMARK_ACCESS_TOKEN`. Keep the token unset in production. Timing payloads must not contain prompts, answers, keys, encrypted values, tokens, user/session/visitor IDs, or database IDs.
 
-Before measuring, confirm both Vercel deployment summaries show `bom1`. The current live deployment is not a valid controlled baseline: its widget waits for `/api/widget/chat` JSON, `/api/widget/chat/stream` is absent, and observed chat-function requests execute in `iad1`.
+Before measuring, confirm both deployment summaries show the same region. A
+live production deployment is not a valid controlled baseline unless it uses
+the same code, model, database region, data, and runtime configuration.
 
 ### Configure durable candidate post-processing
 
@@ -93,7 +108,7 @@ The candidate handles post-processing immediately when possible, then relies on 
    Fill the copied file locally:
 
    ```dotenv
-   CHAT_POSTPROCESS_EXPECTED_PROJECT_REF=the-mumbai-project-ref
+   CHAT_POSTPROCESS_EXPECTED_PROJECT_REF=your-supabase-project-ref
    CHAT_POSTPROCESS_WORKER_ORIGIN=https://the-candidate-preview.vercel.app
    CHAT_POSTPROCESS_WORKER_TOKEN=the-exact-value-used-for-CRON_SECRET
    CHAT_POSTPROCESS_VERCEL_BYPASS=the-dedicated-vercel-automation-bypass-value
@@ -148,7 +163,15 @@ Create the ignored local configuration:
 Copy-Item .\scripts\benchmark-runner.env.example .\.env.benchmark
 ```
 
-Fill `.env.benchmark` locally. Use only a dedicated synthetic organization. `SNAPBOT_BENCH_CONFIRM_SYNTHETIC_ORG_IDS` must list every configured organization UUID exactly; otherwise cache deletion is refused. The service role is used only to delete and count `chat_answer_cache` rows scoped to those confirmed UUIDs.
+Fill `.env.benchmark` locally. Set `SNAPBOT_BENCH_EXPECTED_PROJECT_REF` and
+`SNAPBOT_BENCH_SOURCE_ORG_ID` to your dedicated synthetic project and source
+organization; fixture setup and settlement verification refuse a mismatched
+Supabase URL. `SNAPBOT_BENCH_CONFIRM_SYNTHETIC_ORG_IDS` must list every
+configured organization UUID exactly; otherwise cache deletion is refused. The
+service role is used only to delete and count `chat_answer_cache` rows scoped to
+those confirmed UUIDs. `SNAPBOT_BENCH_ALLOWED_HOSTS` must list the exact
+isolated preview hostnames before the runner will send a request; this prevents
+an accidental benchmark against production.
 
 The two per-variant Vercel bypass variables are optional when Deployment
 Protection is disabled and required when it is enabled. They are intentionally
@@ -156,9 +179,14 @@ separate because the legacy and candidate previews are different Vercel
 projects. `.env.benchmark` is covered by `.gitignore`; never paste these values
 into a command line or support message.
 
-The default 9-second post-response delay is intentional. At 15 Gemini generation requests per minute, a knowledge reply plus deferred qualification can consume two requests. Do not run the variants concurrently. Ensure the synthetic subscription has at least 400 messages and credits for the 360 measured turns.
+The default 9-second post-response delay is intentional. At 15 Gemini generation requests per minute, a knowledge reply plus deferred qualification can consume two requests. Do not run the variants concurrently. For the optional 360-turn protocol, ensure the synthetic subscription has at least 400 messages and credits.
 
-## 4. Run the benchmark
+## 4. Run the optional full benchmark
+
+The runner defaults to the quick three-question, one-repetition diagnostic.
+For the optional formal 360-turn protocol, explicitly set
+`SNAPBOT_BENCH_QUESTION_FILE=scripts/evaluation-questions.30.synthetic.json`
+and `SNAPBOT_BENCH_REPETITIONS=3` before running it.
 
 ```powershell
 node --env-file=.env.local --env-file=.env.benchmark .\scripts\benchmark-chat-architectures.mjs
@@ -197,15 +225,17 @@ Outputs are placed in `.benchmark\results\<timestamp>\`:
 - `benchmark.raw.json` with all exact responses and paired data;
 - `benchmark-summary.md` with aggregate p50/p95, paired deltas, and acceptance gates.
 
-The runner refuses the known live production hostname by default. Do not use the production override for sign-off.
+The runner accepts only the explicit isolated hosts listed in
+`SNAPBOT_BENCH_ALLOWED_HOSTS` by default. Do not use the production override
+for sign-off.
 
 ### Fast three-question diagnostic
 
-For the practical test → improve → retest loop, use the fixed random three-question
-synthetic sample once per variant/cache condition. It retains the same private
-previews, model, organization isolation, cache reset, sessions, and timing
-collection, but completes in a few minutes rather than consuming a full
-free-tier daily quota window:
+For the practical test → improve → retest loop, use the fixed random
+three-question synthetic sample once per variant/cache condition. This is the
+recommended quick verification path. It retains preview isolation, cache reset,
+sessions, and timing collection, but completes in a few minutes rather than
+consuming a full free-tier daily quota window:
 
 ```powershell
 $env:SNAPBOT_BENCH_REPETITIONS = '1'

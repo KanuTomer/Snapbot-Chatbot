@@ -64,6 +64,3 @@ yarn-error.log*
 supabase/.temp/
 supabase/.branches/
 supabase/.env
-
-.vercel
-.env*

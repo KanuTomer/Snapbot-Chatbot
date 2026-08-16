@@ -3,8 +3,9 @@
 ## Outcome
 
 The optimized chatbot is materially faster than the original archive when both
-run as private Mumbai (`ap-south-1`) / Vercel Mumbai (`bom1`) previews with the
-same synthetic knowledge and Gemini 3.5 Flash Lite configuration.
+run as isolated previews with the application functions and Supabase database
+in the same region, using the same synthetic knowledge and Gemini 3.5 Flash
+Lite configuration.
 
 The latest three-question diagnostic produced the following first-visible-text
 latency:
@@ -55,8 +56,8 @@ return in a few hundred milliseconds.
 
 Conversation history, qualification, retrieval logging, cache writes, and
 usage-adjacent post-processing are persisted through a durable queue after the
-answer is visible. A Mumbai Supabase Cron job recovers queued work every minute
-with bounded retries and lower priority for qualification calls.
+answer is visible. A Supabase Cron job recovers queued work every minute with
+bounded retries and lower priority for qualification calls.
 
 ### 5. Hosted security hardening
 
@@ -81,7 +82,7 @@ uploads and organization/profile privilege-escalation paths were locked down.
 - Unit test suite: 152 tests passed before the documentation-only final update.
 - Type checking, linting, production build, database lint, and production
   dependency audit passed.
-- Mumbai integration verification passed its authorization, one-credit
+- Synthetic-environment integration verification passed its authorization, one-credit
   concurrency, durable queue, provider-failure, storage, and privilege tests.
 - The replacement Gemini key was validated with both embedding and
   `gemini-3.5-flash-lite` chat calls before being encrypted and activated.
@@ -92,5 +93,4 @@ The three-question diagnostic is intentionally a fast decision benchmark. It
 demonstrates the latency improvement but is not a statistical release
 certification: with only three samples, p95 is the slowest individual reply.
 The original 60% cold-p95 release gate was not claimed; the controlled sample
-measured 46% at p95. Production, the original Seoul Supabase project, and live
-SnapBot hosting were not changed.
+measured 46% at p95. Existing production deployments were not changed.

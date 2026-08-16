@@ -63,7 +63,7 @@ Beyond Q&A, the live widget also:
 | Payments | Razorpay |
 | Email | Resend |
 | Widget | Vanilla JS at `/widget.js` (`public/widget.js`) |
-| Background | Next.js `after()`, Vercel crons |
+| Background | Durable chat queue, Supabase Cron, and application cron routes |
 
 ### High-Level Architecture
 
@@ -78,9 +78,12 @@ flowchart TB
   subgraph app [Next.js]
     Middleware[Auth Middleware]
     APIRoutes[API Routes]
+    WidgetGuard[Widget origin and session guard]
+    Prep[Atomic widget preparation and reservation]
     ChatEngine[lib/chat/answer.ts]
     Orch[Orchestrator classify/extract]
     RAG[lib/rag + Gemini]
+    Queue[Durable post-processing]
     Qual[Qualification + Lead score]
     Billing[lib/billing]
   end
@@ -90,16 +93,17 @@ flowchart TB
     History[(chat_conversations / messages)]
     Leads[(visitor_profiles / turns / scores)]
   end
-  Widget --> APIRoutes
+  Widget --> WidgetGuard --> APIRoutes
   Dashboard --> Middleware --> APIRoutes
   APIv1 --> APIRoutes
-  APIRoutes --> ChatEngine
+  APIRoutes --> Prep --> ChatEngine
   ChatEngine --> Orch
   Orch -->|need RAG| RAG
   Orch -->|skip RAG| ChatEngine
   RAG --> Pages
-  ChatEngine --> History
-  ChatEngine --> Qual
+  ChatEngine --> Queue
+  Queue --> History
+  Queue --> Qual
   Qual --> Leads
   APIRoutes --> Visitors
   APIRoutes --> Billing
@@ -207,7 +211,7 @@ flowchart TD
 |------|--------|
 | Action | `createOrganizationAction` — `lib/actions/organization.ts` |
 | Billing | `assertUsageAllowed(userId, "create_chatbot")` |
-| DB | RPC `create_organization(org_name, org_slug)` — org + owner membership + `widget_key` |
+| DB | Service-role RPC `create_organization_for_user(...)` — atomically enforces plan limits, then creates the org, owner membership, and widget key |
 
 ---
 
@@ -421,40 +425,42 @@ When `ENABLE_CONVERSATION_ORCHESTRATOR` is on (default), that calls `orchestrate
 | Entry | Route | Auth | History source |
 |-------|-------|------|----------------|
 | Dashboard tester | `POST /api/organizations/[orgId]/chat` | Session + membership | `dashboard` |
-| Widget | `POST /api/widget/chat/stream` (default), `POST /api/widget/chat` (JSON fallback) | `X-Org-Id` + `X-Widget-Key` | `widget` (+ session/visitor IDs) |
+| Widget | `POST /api/widget/chat/stream` (default), `POST /api/widget/chat` (JSON fallback) | approved `Origin`, widget key, and optional signed widget session | `widget` (signed visitor/session state only) |
 | API v1 | `POST /api/v1/organizations/[orgId]/chat` | Bearer + Agency | `api` |
 
-Shared dashboard/API handler: `handleOrgChat` in `lib/api/handlers/org-chat.ts`. Widget calls `answerQuestion` directly after billing checks.
+Shared dashboard/API handler: `handleOrgChat` in `lib/api/handlers/org-chat.ts`. The widget first uses the service-role preparation RPC, then calls the shared answer runtime with its prepared state and provider context.
 
 ### Why the Orchestrator Exists
 
 Visitors often reply with phone numbers, emails, “thanks”, or short clarifications. Treating those as knowledge questions wastes RAG latency and produces bad answers. The orchestrator:
 
-1. Loads conversation state (`visitor_profiles.pending_intent`, stage, language)
+1. Uses the conversation state returned by secure request preparation (`visitor_profiles.pending_intent`, stage, language)
 2. Extracts lead entities from the message (`lib/qualification/extract.ts`)
 3. Classifies the turn (`lib/qualification/classify.ts`) — deterministic rules
 4. **Skips RAG** for ack / lead-answer / thanks / clarification / general small-talk when appropriate
 5. Runs RAG only when `needRag` is true
 6. Composes a natural follow-up CTA when qualification is enabled (`composeQualificationAnswer`)
-7. Schedules chat-history save + async qualification analysis
+7. Produces one settlement state update and durable post-processing payload
 
 ### Orchestrated Chat Flow
 
 ```mermaid
 flowchart TD
-  Msg[User message] --> Load[loadConversationState]
-  Load --> Extract[extractLeadEntities]
-  Extract --> Classify[classifyTurn]
-  Classify -->|skip RAG| Fast[ack / clarification / general]
-  Classify -->|need RAG| Cache{answer cache hit?}
-  Cache -->|yes| Compose1[composeQualificationAnswer]
-  Cache -->|no| RAG[embed + searchSimilarChunks + generateChatAnswer]
-  RAG --> Cite[dedupeCitationsByPageUrl max 3]
-  Cite --> Compose2[composeQualificationAnswer]
-  Fast --> Out[ChatResponse JSON]
-  Compose1 --> Out
-  Compose2 --> Out
-  Out --> After[after: chat_history + qualification]
+  Client[Widget request] --> Guard[Approved origin and signed-session guard]
+  Guard --> Prep[prepare_widget_chat RPC]
+  Prep --> Reserve[Verify widget, limit requests, reserve usage, load state/key/model]
+  Reserve --> Extract[Extract and classify]
+  Extract -->|skip RAG| Fast[Deterministic reply]
+  Extract -->|need RAG| Cache{Revision-aware cache hit?}
+  Cache -->|yes| Compose[Compose visitor-specific reply]
+  Cache -->|no| RAG[Embed, vector search, Gemini stream]
+  RAG --> Prefix[Parse control prefix and stream safe deltas]
+  Fast --> Settle[complete_chat_request]
+  Compose --> Settle
+  Prefix --> Settle
+  Settle --> Done[SSE done or compatible JSON reply]
+  Settle --> Queue[Durable post-processing queue]
+  Queue --> Worker[History, cache write, retrieval log, qualification]
 ```
 
 ### End-to-End Sequence (RAG path)
@@ -462,27 +468,29 @@ flowchart TD
 ```mermaid
 sequenceDiagram
   participant Client
-  participant Route as Chat Route
-  participant Billing as assertUsageAllowed
-  participant Answer as answerQuestion / orchestrateAnswer
-  participant RAG as search + generateChatAnswer
-  participant Compose as composeQualificationAnswer
-  participant After as after hooks
+  participant Route as Widget Route
+  participant Prep as prepare_widget_chat
+  participant Answer as answerQuestion / orchestrator
+  participant RAG as retrieval + Gemini stream
+  participant Settle as complete_chat_request
+  participant Queue as durable post-processing
 
-  Client->>Route: POST question (+ sessionId/visitorId on widget)
-  Route->>Billing: send_message
-  Route->>Answer: answerQuestion
-  Answer->>Answer: classify / extract / state
+  Client->>Route: POST question (+ signed session when stateful)
+  Route->>Prep: verify origin/widget, rate-limit, reserve, load runtime/state
+  Prep-->>Route: prepared model, encrypted key, revision, state
+  Route->>Answer: answerQuestion with prepared runtime
+  Answer->>Answer: classify / extract
   alt need RAG
-    Answer->>RAG: retrieve + Gemini JSON answer
-    RAG-->>Answer: answer + citationIndices
-    Answer->>Answer: dedupe citations by pageUrl
+    Answer->>RAG: embed + retrieve + Gemini stream
+    RAG-->>Client: safe SSE delta events
+    RAG-->>Answer: complete answer + citations
   end
-  Answer->>Compose: blend soft CTA + pending_intent
-  Answer-->>Route: ChatResponse
-  Route->>Billing: recordUsageAndCredits
-  Answer->>After: scheduleChatHistorySave
-  Answer->>After: scheduleQualificationAnalysis
+  Answer-->>Route: response + combined state + post-process payload
+  Route->>Settle: commit one charge and merged state
+  Settle-->>Route: completed exactly once
+  Route-->>Client: SSE done (or JSON response)
+  Route->>Queue: schedule immediate worker attempt
+  Queue->>Queue: retry history/cache/retrieval/qualification durably
 ```
 
 ### Request Bodies
@@ -510,6 +518,11 @@ sequenceDiagram
 }
 ```
 
+Stateful browser chat additionally sends `X-Widget-Session`, a short-lived
+token issued by `POST /api/widget/session`. Requests without a token remain
+compatible but are processed statelessly: supplied visitor/session IDs are not
+trusted for profile or conversation persistence.
+
 ### Response Shape (`ChatResponse`)
 
 ```typescript
@@ -519,7 +532,7 @@ sequenceDiagram
     index: number;
     pageTitle: string | null;
     pageUrl: string;
-    chunkId: string;
+    chunkId: string; // opaque source token on the legacy JSON endpoint
     similarity: number;
   }>;
   available: boolean;
@@ -528,6 +541,10 @@ sequenceDiagram
   contact?: { emails: string[]; phones: string[]; tollFree: string[] };
 }
 ```
+
+The streaming widget exposes the narrower public citation shape
+`{ index, pageTitle, pageUrl }`; it never returns retrieval IDs or similarity
+scores. URLs are restricted to safe public HTTP(S) destinations.
 
 | Kind | When |
 |------|------|
@@ -616,7 +633,7 @@ flowchart TD
 
 | Route | Purpose |
 |-------|---------|
-| `POST /api/widget/session` | Upsert anonymous visitor + open session (UA, UTM, referrer, page) |
+| `POST /api/widget/session` | Upsert anonymous visitor + open session; return a 60-minute signed session token |
 | `POST /api/widget/visit` | Record/refresh visit; may attach GeoIP |
 
 | Lib | Role |
@@ -632,7 +649,7 @@ flowchart TD
 
 ### Chat Endpoint
 
-`POST /api/widget/chat/stream` — one service-role preparation RPC performs widget verification, rate limiting, billing/usage checks, model/key resolution, knowledge revision loading, and conversation-state loading. It then streams `delta`, `done`, or `error` SSE events from `answerQuestion`. `POST /api/widget/chat` retains the compatible JSON response as a fallback.
+`POST /api/widget/chat/stream` — one service-role preparation RPC verifies the approved origin, widget key and key version, signed stateful session, layered limits, entitlement reservation, model/key resolution, knowledge revision, and conversation state. It then streams `delta`, `done`, or sanitized `error` SSE events from `answerQuestion`. Successful replies use one atomic completion RPC to commit usage and merged conversation state before `done`. `POST /api/widget/chat` retains the compatible JSON response as a fallback.
 
 ### Widget UI Behaviors
 
@@ -661,9 +678,10 @@ Persist every Q&A for dashboard review and link messages to visitor/session for 
 
 ### Flow
 
-1. After a successful answer path, `scheduleChatHistorySave` (`lib/chat-history/schedule.ts`) runs in `after()`
-2. `persist.ts` upserts `chat_conversations` (unique per `session_id` when set) and inserts question + answer `chat_messages`
-3. Metadata may include retrieval chunks / citations / provisional enrichment
+1. Chat preparation loads state once and response composition returns one merged state update.
+2. `complete_chat_request` atomically commits the successful usage record and deterministic state, then places only the request ID on the durable post-processing queue.
+3. The worker invokes `persist.ts` to upsert `chat_conversations` (unique per `session_id` when set) and insert question + answer `chat_messages`, with retries on failure.
+4. History metadata may include retrieval chunks / citations / provisional enrichment; it is not sent in public widget responses.
 
 ### Tables
 
@@ -690,47 +708,48 @@ This subsystem turns chats into **sales-usable lead intelligence**. Three tables
 
 | Table | Purpose | Who writes | Who reads |
 |-------|---------|------------|-----------|
-| **`qualification_turns`** | Per-turn AI analysis (intent, sentiment, buying stage, keywords, demo/pricing flags, summary…) | Async Gemini after chat (`scheduleQualificationAnalysis` → `persistQualificationTurn`) | Lead intelligence charts + visitor detail |
+| **`qualification_turns`** | Per-turn AI analysis (intent, sentiment, buying stage, keywords, demo/pricing flags, summary…) | Durable queue worker after chat (`runQualificationAnalysis` → `persistQualificationTurn`) | Lead intelligence charts + visitor detail |
 | **`lead_score_jobs`** | Queue: “score this visitor” | Inserted when a turn is persisted (needs `visitor_id`) | **Cron worker only** — not shown on dashboard |
 | **`lead_score_results`** | Canonical score + category per org+visitor | Lead-score worker | Leads inbox + filters + conversation enrichment |
 
 Contact CRM fields live in **`visitor_profiles`** (name, email, phone, company, budget, timeline, `pending_intent`, stage…). Written by:
 
-- Sync extract/merge during orchestrator turns
-- `upsertProfileFromReply` at start of qualification `after()`
-- Qualification persist upserts from analysis
+- Atomic deterministic merge during successful chat settlement
+- Qualification persistence from the durable worker when analysis succeeds
 
 ### Async Qualification Flow
 
 ```mermaid
 sequenceDiagram
   participant Chat as answerQuestion
-  participant After as after scheduleQualificationAnalysis
-  participant Sync as upsertProfileFromReply
+  participant Queue as chat post-processing queue
+  participant Worker as queued qualification worker
+  participant Sync as settled profile state
   participant Gemini as generateQualificationAnalysis
   participant Turn as qualification_turns
   participant Profile as visitor_profiles
   participant Job as lead_score_jobs
 
-  Chat->>After: schedule
-  After->>Sync: regex/fields from user text
-  After->>Gemini: question + answer + recent turns
-  Gemini-->>After: analysis JSON
-  After->>Turn: insert turn
-  After->>Profile: upsert signals / completeness
-  After->>Job: insert pending job if visitor_id
+  Chat->>Sync: atomically merge deterministic fields
+  Chat->>Queue: enqueue request ID after settlement
+  Queue->>Worker: claim qualification stage
+  Worker->>Gemini: question + answer + recent turns
+  Gemini-->>Worker: analysis JSON
+  Worker->>Turn: insert turn
+  Worker->>Profile: upsert analysis signals / completeness
+  Worker->>Job: insert pending job if visitor_id
 ```
 
 | File | Role |
 |------|------|
-| `lib/qualification/schedule.ts` | `after()` entry |
+| `lib/chat/postprocess-worker.ts` | Durable queue entry and qualification rate priority |
 | `lib/qualification/gemini.ts` | Analysis LLM (`QUALIFICATION_MODEL`, context turns) |
 | `lib/qualification/persist.ts` | Turn + profile + enqueue job |
 | `lib/qualification/schema.ts` | Analysis shape |
 | `lib/qualification/follow-up.ts` | In-chat blended CTAs + pending intent |
 | `lib/qualification/conversation-state.ts` | Load/merge state |
 
-Flags: `ENABLE_AI_QUALIFICATION`, `QUALIFICATION_MODEL` (default `gemini-3.5-flash-lite`), `QUALIFICATION_MAX_CONTEXT_TURNS` (default 4, max 8).
+Flags: `ENABLE_AI_QUALIFICATION`, `QUALIFICATION_MODEL` (default `gemini-3.5-flash-lite`), `QUALIFICATION_MAX_CONTEXT_TURNS` (default 4, max 8). Background qualification is rate-capped below interactive chat and retried through the durable queue.
 
 ### Lead Scoring Worker
 
@@ -757,7 +776,7 @@ Visitor chats
   → session/visitor IDs
   → orchestrator may ask blended follow-up + set pending_intent
   → visitor replies with phone/email → extract into visitor_profiles
-  → after(): qualification_turns row
+  → durable queue: qualification_turns row
   → lead_score_jobs pending
   → cron → lead_score_results
   → Lead intelligence Leads inbox (name/email/phone/score)
@@ -1181,7 +1200,7 @@ widget.js
 | Area | What shipped |
 |------|----------------|
 | Leads inbox | Dedicated `getLeadsInbox`; LEFT JOIN scores; widget-source default; Scoring pending / Not trackable badges |
-| Retrieval logs | `chunk_retrieval_logs` via `after()` |
+| Retrieval logs | `chunk_retrieval_logs` via durable post-processing |
 | Answer cache | Postgres `chat_answer_cache`, 20m TTL, scope+language fingerprint, pre-compose only; prune in billing cron; invalidate on reindex (Phase 5+) |
 | Phone | `phone_e164` via libphonenumber-js |
 | Nav | `ENABLE_ORG_GROUPED_NAV` → `OrgDashboardShell` |
@@ -1192,9 +1211,9 @@ widget.js
 | Rollups / GeoIP | Nightly crons; Postgres `geoip_cache` |
 | Streaming | `POST …/chat/stream` SSE + tester toggle |
 
-### 17.1 Development latency baseline (Mumbai, 2026-08-13)
+### 17.1 Development latency baseline (synthetic preview, 2026-08-13)
 
-Synthetic Mumbai testing with three indexed pages and `gemini-3.5-flash-lite` measured:
+Synthetic preview testing with three indexed pages and `gemini-3.5-flash-lite` measured:
 
 | Path | First text | Complete |
 |------|------------|----------|

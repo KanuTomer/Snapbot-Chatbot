@@ -146,12 +146,22 @@ async function moveToSuperseded(filePath) {
 
 function assertPreviewSafety(variants) {
   if (process.env.SNAPBOT_BENCH_ALLOW_LIVE_PRODUCTION === "1") return;
-  const blockedHosts = new Set(["snap-bot-plum.vercel.app"]);
+  const allowedHosts = new Set(
+    String(process.env.SNAPBOT_BENCH_ALLOWED_HOSTS ?? "")
+      .split(",")
+      .map((host) => host.trim().toLowerCase())
+      .filter(Boolean)
+  );
+  if (allowedHosts.size === 0) {
+    throw new Error(
+      "SNAPBOT_BENCH_ALLOWED_HOSTS must explicitly list the isolated preview hosts before a benchmark can run"
+    );
+  }
   for (const variant of variants) {
     const host = new URL(variant.endpoint).hostname.toLowerCase();
-    if (blockedHosts.has(host)) {
+    if (!allowedHosts.has(host)) {
       throw new Error(
-        `Refusing to benchmark live production host ${host}. Use isolated previews; ` +
+        `Refusing to benchmark unapproved host ${host}. Use isolated previews; ` +
           "SNAPBOT_BENCH_ALLOW_LIVE_PRODUCTION=1 is an explicit emergency override."
       );
     }
@@ -523,7 +533,7 @@ async function main() {
     process.env.SUPABASE_SERVICE_ROLE_KEY,
   ];
 
-  const repetitions = positiveInteger("SNAPBOT_BENCH_REPETITIONS", 3);
+  const repetitions = positiveInteger("SNAPBOT_BENCH_REPETITIONS", 1);
   const delayMs = nonNegativeNumber("SNAPBOT_BENCH_DELAY_MS", 9_000);
   const timeoutMs = positiveInteger("SNAPBOT_BENCH_TIMEOUT_MS", 60_000);
   const warmupRequests = positiveInteger("SNAPBOT_BENCH_WARMUP_REQUESTS", 3);
@@ -538,7 +548,7 @@ async function main() {
   const runFingerprint = process.env.SNAPBOT_BENCH_RUN_FINGERPRINT?.trim() || null;
   const questionFile =
     process.env.SNAPBOT_BENCH_QUESTION_FILE ||
-    resolve("scripts", "evaluation-questions.30.synthetic.json");
+      resolve("scripts", "evaluation-questions.3.random.synthetic.json");
   const questions = await loadQuestions(questionFile);
   const expectedWarmHits = questions.filter(
     (item) =>

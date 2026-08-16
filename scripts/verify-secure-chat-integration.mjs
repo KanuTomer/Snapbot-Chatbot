@@ -4,7 +4,6 @@ import { resolve } from "node:path";
 
 import { createClient } from "@supabase/supabase-js";
 
-const EXPECTED_PROJECT_REF = "hfzrpvorhthvktqygscf";
 const APPROVED_ORIGIN = "https://synthetic.example.test";
 const STORAGE_BUCKET = "kb-uploads";
 
@@ -78,9 +77,10 @@ async function run() {
   const url = required("NEXT_PUBLIC_SUPABASE_URL");
   const anonKey = required("NEXT_PUBLIC_SUPABASE_ANON_KEY");
   const serviceKey = required("SUPABASE_SERVICE_ROLE_KEY");
+  const expectedProjectRef = required("SNAPBOT_SECURE_CHAT_EXPECTED_PROJECT_REF");
   assert(
-    new URL(url).hostname.startsWith(`${EXPECTED_PROJECT_REF}.`),
-    "Refusing to run outside the Mumbai development project"
+    new URL(url).hostname.startsWith(`${expectedProjectRef}.`),
+    "Refusing to run outside the explicitly configured development project"
   );
 
   const options = { auth: { persistSession: false, autoRefreshToken: false } };

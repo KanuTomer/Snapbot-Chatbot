@@ -1,36 +1,89 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# SnapBot
 
-## Getting Started
+SnapBot is a multi-tenant website chatbot built with Next.js and Supabase. It
+indexes organization knowledge, answers questions with cited retrieval, streams
+responses to an embeddable widget, and records conversation and lead signals.
 
-First, run the development server:
+The public widget uses a secure, low-latency path: approved origins and signed
+visitor sessions are checked before an atomic database preparation and usage
+reservation. Responses stream over Server-Sent Events (SSE); durable history,
+cache, retrieval logging, and qualification work complete afterwards through a
+queue. The JSON chat endpoint remains available for compatible integrations.
 
-```bash
+## Features
+
+- Embeddable, customizable website widget with streamed answers and citations.
+- Organization-scoped knowledge imports, semantic search, and revision-aware
+  answer caching.
+- Encrypted Gemini and Firecrawl provider keys managed in the admin UI.
+- Widget origin policy, short-lived signed sessions, layered rate limits, and
+  reservation-based usage accounting.
+- Conversation history, qualification, and lead scoring processed durably.
+- Dashboard, team, billing, and API surfaces for multi-tenant deployments.
+
+## Quick start
+
+Requirements: Node.js 20 or later, npm, and a Supabase project. A Gemini API
+key is configured after sign-in through **Admin → Provider Keys**; do not put
+provider keys in client-side environment variables.
+
+```powershell
+npm install
+Copy-Item .env.example .env.local
+npx supabase login
+npx supabase link --project-ref YOUR_PROJECT_REF
+npx supabase db push --dry-run
+npx supabase db push
+npm run supabase:types
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Fill `.env.local` with your own Supabase URL, anon key, service-role key, and
+strong `ENCRYPTION_SECRET` and `CRON_SECRET` values. The file is ignored by
+Git. Never commit real credentials.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+For a complete first deployment, including approved widget origins and the
+durable post-processing worker, read [the deployment guide](docs/PRODUCTION.md).
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Architecture and verification
 
-## Learn More
+- [Architecture reference](docs/workingDoc.md)
+- [Improvement report](docs/CHATBOT_IMPROVEMENTS_REPORT.md)
+- [Benchmark guide](docs/BENCHMARK.md) — optional engineering evaluation;
+  the three-question synthetic smoke test is the normal quick check.
+- [Legacy migration archive](supabase/legacy-migrations/README.md) — audit
+  material only; new installations use `supabase/migrations`.
 
-To learn more about Next.js, take a look at the following resources:
+Run the local quality gate before contributing:
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```powershell
+npm test
+npm run typecheck
+npm run lint
+npm run build
+npm audit --omit=dev
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Deployment notes
 
-## Deploy on Vercel
+- Apply the timestamped files in `supabase/migrations` in order. Do not run the
+  legacy migration archive against a new project.
+- Set exact approved origins for every embedded widget. An empty approved-origin
+  list deliberately disables browser access.
+- Keep `SUPABASE_SERVICE_ROLE_KEY`, `ENCRYPTION_SECRET`, `CRON_SECRET`, and
+  provider credentials server-only. `NEXT_PUBLIC_*` values are visible to the
+  browser.
+- Configure the post-processing worker after your deployment URL is known, as
+  described in the deployment guide.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Security
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Please do not file public issues containing credentials, security vulnerabilities,
+or customer data. Report security concerns privately to the repository owner
+through GitHub's private security-reporting channel, or contact the maintainer
+directly if that channel is unavailable.
+
+## License
+
+No license file is currently included. Add an explicit license before treating
+this repository as reusable open-source software.

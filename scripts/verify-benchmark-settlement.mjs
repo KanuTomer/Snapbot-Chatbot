@@ -14,7 +14,6 @@ import { createClient } from "@supabase/supabase-js";
  * pretending that the legacy control has the new accounting design.
  */
 
-export const EXPECTED_PROJECT_REF = "hfzrpvorhthvktqygscf";
 const DURABLE_VARIANT = "candidate";
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -108,10 +107,10 @@ export function parseConfirmedOrgIds(value) {
   return ids;
 }
 
-export function fixtureVariantOrganizationIds(fixtures) {
+export function fixtureVariantOrganizationIds(fixtures, expectedProjectRef) {
   if (!isPlainObject(fixtures)) throw new Error("Synthetic fixture registry must be a JSON object");
-  if (fixtures.projectRef !== EXPECTED_PROJECT_REF) {
-    throw new Error("Synthetic fixture registry is not for the Mumbai development project");
+  if (fixtures.projectRef !== required(expectedProjectRef, "Expected Supabase project reference")) {
+    throw new Error("Synthetic fixture registry is not for the configured development project");
   }
   const result = {};
   for (const variant of ["legacy", "candidate"]) {
@@ -124,14 +123,27 @@ export function fixtureVariantOrganizationIds(fixtures) {
   return result;
 }
 
-function assertSafeReportEndpoint(endpoint, variant) {
+function parseAllowedPreviewHosts(value) {
+  const hosts = new Set(
+    String(value ?? "")
+      .split(",")
+      .map((host) => host.trim().toLowerCase())
+      .filter(Boolean)
+  );
+  if (hosts.size === 0) {
+    throw new Error("SNAPBOT_BENCH_ALLOWED_HOSTS must list the isolated preview hosts");
+  }
+  return hosts;
+}
+
+function assertSafeReportEndpoint(endpoint, variant, allowedHosts) {
   const url = new URL(required(endpoint, `${variant} preview URL`));
   const host = url.hostname.toLowerCase();
-  if (host === "snap-bot-plum.vercel.app") {
-    throw new Error("Refusing a report that references the live production bot");
-  }
   if (url.protocol !== "https:") {
     throw new Error(`${variant} report endpoint must use HTTPS`);
+  }
+  if (allowedHosts && !allowedHosts.has(host)) {
+    throw new Error(`Benchmark report ${variant} endpoint is not an approved isolated preview host`);
   }
 }
 
@@ -140,7 +152,7 @@ function assertSafeReportEndpoint(endpoint, variant) {
  * candidate's request IDs to its known synthetic organization; it never
  * derives a database target from a value sent by a browser result.
  */
-export function buildVerificationPlan(report, expectedOrgByVariant, confirmedOrgIds) {
+export function buildVerificationPlan(report, expectedOrgByVariant, confirmedOrgIds, allowedHosts) {
   if (!isPlainObject(report) || !Array.isArray(report.results)) {
     throw new Error("Benchmark report must contain a results array");
   }
@@ -149,7 +161,7 @@ export function buildVerificationPlan(report, expectedOrgByVariant, confirmedOrg
   }
 
   for (const variant of ["legacy", DURABLE_VARIANT]) {
-    assertSafeReportEndpoint(report.variants?.[variant]?.endpoint, variant);
+    assertSafeReportEndpoint(report.variants?.[variant]?.endpoint, variant, allowedHosts);
     const organizationId = expectedOrgByVariant?.[variant];
     if (!UUID_RE.test(organizationId ?? "")) {
       throw new Error(`No known synthetic organization is configured for ${variant}`);
@@ -538,28 +550,33 @@ function readJson(path, label) {
   }
 }
 
-function databaseConfig() {
+function databaseConfig(expectedProjectRef) {
   const url = required(
     process.env.SNAPBOT_POST_BENCHMARK_SUPABASE_URL ??
       process.env.SNAPBOT_BENCH_SUPABASE_URL ??
       process.env.NEXT_PUBLIC_SUPABASE_URL,
-    "Mumbai Supabase URL"
+    "Supabase URL"
   );
   const serviceRoleKey = required(
     process.env.SNAPBOT_POST_BENCHMARK_SUPABASE_SERVICE_ROLE_KEY ??
       process.env.SNAPBOT_BENCH_SUPABASE_SERVICE_ROLE_KEY ??
       process.env.SUPABASE_SERVICE_ROLE_KEY,
-    "Mumbai Supabase service-role key"
+    "Supabase service-role key"
   );
   const hostname = new URL(url).hostname.toLowerCase();
-  if (!hostname.startsWith(`${EXPECTED_PROJECT_REF}.`)) {
-    throw new Error("Refusing to inspect a Supabase project other than Mumbai development");
+  if (!hostname.startsWith(`${expectedProjectRef}.`)) {
+    throw new Error("Refusing to inspect a Supabase project other than the explicitly configured development project");
   }
   return { url, serviceRoleKey };
 }
 
 export async function runSettlementVerification({ reportPath, fixturesPath, outputPath } = {}) {
   loadLocalEnv();
+  const expectedProjectRef = required(
+    process.env.SNAPBOT_POST_BENCHMARK_EXPECTED_PROJECT_REF ??
+      process.env.SNAPBOT_BENCH_EXPECTED_PROJECT_REF,
+    "Expected Supabase project reference"
+  );
   const resolvedReportPath = resolve(
     reportPath ?? process.env.SNAPBOT_POST_BENCHMARK_REPORT ?? process.argv[2] ?? ""
   );
@@ -573,13 +590,14 @@ export async function runSettlementVerification({ reportPath, fixturesPath, outp
   );
   const report = readJson(resolvedReportPath, "Benchmark report");
   const fixtures = readJson(resolvedFixturesPath, "Synthetic fixture registry");
-  const expectedOrgByVariant = fixtureVariantOrganizationIds(fixtures);
+  const expectedOrgByVariant = fixtureVariantOrganizationIds(fixtures, expectedProjectRef);
+  const allowedHosts = parseAllowedPreviewHosts(process.env.SNAPBOT_BENCH_ALLOWED_HOSTS);
   const confirmed = parseConfirmedOrgIds(
     process.env.SNAPBOT_POST_BENCHMARK_CONFIRM_SYNTHETIC_ORG_IDS ??
       process.env.SNAPBOT_BENCH_CONFIRM_SYNTHETIC_ORG_IDS
   );
-  const plan = buildVerificationPlan(report, expectedOrgByVariant, confirmed);
-  const { url, serviceRoleKey } = databaseConfig();
+  const plan = buildVerificationPlan(report, expectedOrgByVariant, confirmed, allowedHosts);
+  const { url, serviceRoleKey } = databaseConfig(expectedProjectRef);
   const client = createClient(url, serviceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
@@ -592,7 +610,7 @@ export async function runSettlementVerification({ reportPath, fixturesPath, outp
       report: basename(resolvedReportPath),
       reportGeneratedAt: typeof report.generatedAt === "string" ? report.generatedAt : null,
       fixtures: basename(resolvedFixturesPath),
-      projectRef: EXPECTED_PROJECT_REF,
+      projectRef: expectedProjectRef,
     },
     scope: {
       durableVariant: DURABLE_VARIANT,

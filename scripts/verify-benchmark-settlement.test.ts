@@ -12,10 +12,11 @@ const candidateOrg = "21000000-0000-4000-8000-000000000001";
 const legacyOrg = "21000000-0000-4000-8000-000000000002";
 const deliveredId = "81000000-0000-4000-8000-000000000001";
 const failedId = "81000000-0000-4000-8000-000000000002";
+const projectRef = "public-development-project";
 
 function fixtures() {
   return {
-    projectRef: "hfzrpvorhthvktqygscf",
+    projectRef,
     candidate: { organizationId: candidateOrg },
     legacy: { organizationId: legacyOrg },
   };
@@ -141,8 +142,8 @@ describe("post-benchmark settlement verifier", () => {
     expect(isDeliveredReply(report().results[1])).toBe(false);
   });
 
-  it("requires the Mumbai fixture registry and explicit synthetic confirmation", () => {
-    const orgs = fixtureVariantOrganizationIds(fixtures());
+  it("requires the configured fixture registry and explicit synthetic confirmation", () => {
+    const orgs = fixtureVariantOrganizationIds(fixtures(), projectRef);
     const confirmed = parseConfirmedOrgIds(`${candidateOrg},${legacyOrg}`);
     const plan = buildVerificationPlan(report(), orgs, confirmed);
     expect(plan.candidateOrganizationId).toBe(candidateOrg);
@@ -151,15 +152,15 @@ describe("post-benchmark settlement verifier", () => {
     expect(() =>
       buildVerificationPlan(report(), orgs, parseConfirmedOrgIds(candidateOrg))
     ).toThrow("not explicitly confirmed synthetic");
-    expect(() => fixtureVariantOrganizationIds({ ...fixtures(), projectRef: "not-mumbai" })).toThrow(
-      "Mumbai development"
+    expect(() => fixtureVariantOrganizationIds({ ...fixtures(), projectRef: "another-project" }, projectRef)).toThrow(
+      "configured development"
     );
   });
 
   it("proves one debit and usage event, durable completion, and exact history text", () => {
     const plan = buildVerificationPlan(
       report(),
-      fixtureVariantOrganizationIds(fixtures()),
+      fixtureVariantOrganizationIds(fixtures(), projectRef),
       parseConfirmedOrgIds(`${candidateOrg},${legacyOrg}`)
     );
     const verification = verifySettlementRows(plan, validRows());
@@ -175,7 +176,7 @@ describe("post-benchmark settlement verifier", () => {
   it("fails closed for duplicate charges, failed-response charging, and persisted text drift", () => {
     const plan = buildVerificationPlan(
       report(),
-      fixtureVariantOrganizationIds(fixtures()),
+      fixtureVariantOrganizationIds(fixtures(), projectRef),
       parseConfirmedOrgIds(`${candidateOrg},${legacyOrg}`)
     );
     const rows = validRows();
@@ -201,7 +202,7 @@ describe("post-benchmark settlement verifier", () => {
   it("does not treat a null queue message ID as a completed durable queue", () => {
     const plan = buildVerificationPlan(
       report(),
-      fixtureVariantOrganizationIds(fixtures()),
+      fixtureVariantOrganizationIds(fixtures(), projectRef),
       parseConfirmedOrgIds(`${candidateOrg},${legacyOrg}`)
     );
     const rows = validRows();

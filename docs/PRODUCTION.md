@@ -1,105 +1,110 @@
-# SnapBot Mumbai Preview Handoff
+# SnapBot deployment guide
 
-Use this checklist to replace the legacy chatbot with the optimized build in a
-**Mumbai Preview only**. Do not promote the Preview to production, change the
-live bot, or touch the Seoul Supabase project as part of this process.
+This guide deploys a new SnapBot environment. It does not contain credentials,
+project references, preview URLs, or customer data. Use a separate Supabase
+project and Vercel environment for development, staging, and production.
 
-The source of truth is the `main` branch, commit `c4a4642`. The preview must
-use Vercel Mumbai (`bom1`, already set in `vercel.json`) and the existing
-Mumbai Supabase project.
+## 1. Prepare Supabase
 
-For a product and architecture reference, see [workingDoc.md](./workingDoc.md).
-For the benchmark result, see [CHATBOT_IMPROVEMENTS_REPORT.md](./CHATBOT_IMPROVEMENTS_REPORT.md).
+1. Create a Supabase project in a region close to your application functions.
+2. Copy `.env.example` to an ignored `.env.local` and add that project's URL,
+   anon key, service-role key, and a strong random `ENCRYPTION_SECRET`.
+3. Link the local repository and apply the canonical migration chain:
 
-## 1. Verify the database before deployment
+   ```powershell
+   npx supabase login
+   npx supabase link --project-ref YOUR_PROJECT_REF
+   npx supabase db push --dry-run
+   npx supabase db push
+   npm run supabase:types
+   npx supabase db lint --linked --schema public
+   ```
 
-From the repository root, link only the Mumbai project and run:
+   Use only `supabase/migrations`. The `supabase/legacy-migrations` directory
+   is a read-only audit archive and must not be applied to a new project.
 
-```powershell
-npx supabase migration list --linked
-npx supabase db lint --linked --schema public
-```
+## 2. Configure application variables
 
-Every local timestamped migration must have an identical remote entry. The
-current Mumbai project is already aligned. Do not run `supabase db reset`, do
-not recreate the project, and do not use the old legacy SQL files as a new
-migration source.
+Set these in your host's encrypted environment-variable settings. Never commit
+real values or expose server-only variables through `NEXT_PUBLIC_*` names.
 
-## 2. Configure the Vercel Preview environment
-
-Store values in Vercel's Preview environment or the team's password manager;
-never commit them to `.env*` files.
-
-| Variable | Required value / rule |
+| Variable | Purpose |
 |---|---|
-| `NEXT_PUBLIC_APP_URL` | The exact `https://<preview>.vercel.app` origin, without a path or trailing slash. |
-| `NEXT_PUBLIC_SUPABASE_URL` | Existing Mumbai project URL only. |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Existing Mumbai project's anon key. |
-| `SUPABASE_SERVICE_ROLE_KEY` | Existing Mumbai project's service-role key. Server-only. |
-| `ENCRYPTION_SECRET` | The **existing Mumbai value exactly**. Changing it makes encrypted Gemini/Firecrawl keys unreadable. Server-only. |
-| `CRON_SECRET` | A new random value of at least 32 characters. It protects Vercel and queue-worker cron routes. Server-only. |
-| `BENCHMARK_ACCESS_TOKEN` | A new random value of at least 24 characters for Preview access and benchmark timing. Do not set it in production. |
-| `WIDGET_ALLOWED_ORIGINS` | Exact Preview origin; this is only a legacy CORS fallback. The database origin policy remains authoritative. |
-| `PROVIDER_ALERT_EMAIL` | Optional explicit operations mailbox. If unset, provider alerts are intentionally not sent. |
+| `NEXT_PUBLIC_APP_URL` | Exact public application origin, with no path or trailing slash. |
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL. |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Browser-safe Supabase anon key. |
+| `SUPABASE_SERVICE_ROLE_KEY` | Server-only Supabase administrative key. |
+| `ENCRYPTION_SECRET` | Stable server-only secret used to encrypt provider keys at rest. Do not rotate it without a provider-key re-encryption plan. |
+| `CRON_SECRET` | Unique server-only secret of at least 32 random characters for internal workers. |
+| `WIDGET_ALLOWED_ORIGINS` | Optional legacy CORS fallback. Per-organization approved origins remain authoritative. |
+| `PROVIDER_ALERT_EMAIL` | Optional explicit operational mailbox. If unset, alerts are not sent. |
 
-Copy the existing Razorpay, Resend, email, Telegram, and other integration
-variables only when those features are being exercised in the Preview. Keep
-`VERCEL_ENV` unmanaged; Vercel sets it automatically.
+Add payment, email, analytics, messaging, and provider variables only for the
+features you enable. Configure the Gemini platform key after an administrator
+signs in: **Admin → Provider Keys**. The key is validated then encrypted in the
+database; it is not a browser variable.
 
-## 3. Configure the widget and provider in Mumbai
+## 3. Deploy the application
 
-1. In the organization widget settings, add the exact Preview origin to
-   `approved_origins`. An empty list disables browser widget access.
-2. In **Admin → Provider Keys**, confirm the Gemini provider is active and has
-   status **valid**. The platform key is encrypted in the database, not stored
-   as a Vercel environment variable.
-3. Keep the model on `gemini-3.5-flash-lite`.
+1. Import the repository into your preferred Next.js host or build it with
+   `npm run build`.
+2. Keep server functions and Supabase geographically close when your host
+   supports regional functions. `vercel.json` selects `bom1`; change it only if
+   you intentionally deploy the application and database in another region.
+3. Set `NEXT_PUBLIC_APP_URL` to the final deployed origin and redeploy.
+4. Confirm the deployed health pages, authentication flows, and dashboard load
+   without exposing server-only configuration.
 
-## 4. Configure and check durable post-processing
+## 4. Configure each widget organization
 
-The chat queue must call the Preview worker every minute. On the deployment
-operator's machine, create an uncommitted `.env.chat-postprocess.local` from
-[`scripts/chat-postprocess-cron.env.example`](../scripts/chat-postprocess-cron.env.example):
+1. In the organization widget settings, add each exact embedded-site origin to
+   `approved_origins`. HTTPS is required except for explicit local development
+   origins. An empty list disables browser widget access by design.
+2. Publish the widget configuration, then embed the generated widget script on
+   the approved site.
+3. Verify a visitor receives streamed text and safe public citations. The JSON
+   widget endpoint remains available for integrations that do not use streaming.
 
-- `CHAT_POSTPROCESS_EXPECTED_PROJECT_REF` must be the Mumbai project reference.
-- `CHAT_POSTPROCESS_WORKER_ORIGIN` must be the exact Preview origin.
-- `CHAT_POSTPROCESS_WORKER_TOKEN` must exactly equal Preview `CRON_SECRET`.
-- Add `CHAT_POSTPROCESS_VERCEL_BYPASS` only if Vercel Deployment Protection is enabled.
+## 5. Configure durable post-processing
 
-Then run:
+The migration installs secure queue functions; configure the worker only after
+the application URL and `CRON_SECRET` exist. Create an ignored local file from
+`scripts/chat-postprocess-cron.env.example`, then set:
+
+- the expected Supabase project reference;
+- the exact deployed application origin;
+- the same `CRON_SECRET` used by the application; and
+- an optional host automation-bypass secret, if deployment protection requires
+  one.
+
+Run:
 
 ```powershell
 npm run cron:chat -- configure
 npm run cron:chat -- status
 ```
 
-The status must report configured and healthy before acceptance testing.
+Confirm the status is healthy before relying on queued history, cache writes,
+retrieval logging, and qualification. The status output is redacted; do not add
+tokens to SQL migrations or support tickets.
 
-## 5. Three-question acceptance smoke test
+## 6. Release smoke test
 
-Use the checked-in
-[`scripts/evaluation-questions.preview-smoke.synthetic.json`](../scripts/evaluation-questions.preview-smoke.synthetic.json)
-fixture with synthetic data, and wait about nine seconds between questions so
-the free Gemini quota has room for background qualification.
+Use synthetic knowledge and a dedicated test organization:
 
-1. Ask one knowledge question. Verify streamed text appears, citations are
-   correct, and one usage reservation is created.
-2. Repeat that exact question. Verify it is a cache hit and visible text arrives
-   in under one second.
-3. Ask one no-answer question. Verify a safe user-facing fallback with no raw
-   internal error.
+1. Ask a knowledge question and confirm streamed text, correct citations, and
+   one usage event.
+2. Repeat it and confirm a cache hit with a faster visible response.
+3. Ask an unsupported question and confirm a safe fallback with no internal
+   error details.
 
-After the final turn, confirm the queue drains, the next turn sees the updated
-conversation/lead state, and each successful reply produced one charge only.
-If a check fails, remove the new Preview/embed route and keep the legacy bot in
-place.
+Then confirm the queue drains and a following turn sees the expected history
+and lead state. The checked-in three-question fixture is documented in
+[`BENCHMARK.md`](./BENCHMARK.md). Use the full benchmark only for a formal
+architecture comparison.
 
-## Completion criteria
+## 7. Before production
 
-- `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`, and
-  `npm audit --omit=dev` pass.
-- Migration list and database lint are clean for Mumbai.
-- The Preview build uses `bom1`, has the correct approved origin, and can
-  decrypt the active provider key.
-- The three-question smoke test passes without `service_unavailable`, duplicate
-  billing, or stalled queue work.
+Run the full local quality gate, verify migrations and RLS in the target
+project, and test the exact origins that will host the widget. Rotate any
+credential accidentally exposed outside the encrypted deployment environment.

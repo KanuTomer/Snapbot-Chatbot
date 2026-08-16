@@ -5,8 +5,6 @@ import { mkdirSync } from "node:fs";
 
 import { createClient } from "@supabase/supabase-js";
 
-const EXPECTED_PROJECT_REF = "hfzrpvorhthvktqygscf";
-const SOURCE_ORG_ID = "20000000-0000-4000-8000-000000000001";
 const MANIFEST_PATH = resolve(process.cwd(), ".benchmark", "benchmark-fixtures.json");
 const FIXTURES = {
   candidate: {
@@ -223,8 +221,10 @@ async function run() {
   loadEnvFile(resolve(process.cwd(), ".env.local"));
   loadEnvFile(resolve(process.cwd(), ".env.benchmark"));
   const url = required("NEXT_PUBLIC_SUPABASE_URL");
-  if (!new URL(url).hostname.startsWith(`${EXPECTED_PROJECT_REF}.`)) {
-    throw new Error("Refusing to create fixtures outside the Mumbai development project");
+  const expectedProjectRef = required("SNAPBOT_BENCH_EXPECTED_PROJECT_REF");
+  const sourceOrganizationId = required("SNAPBOT_BENCH_SOURCE_ORG_ID");
+  if (!new URL(url).hostname.startsWith(`${expectedProjectRef}.`)) {
+    throw new Error("Refusing to create fixtures outside the explicitly configured development project");
   }
   const admin = createClient(url, required("SUPABASE_SERVICE_ROLE_KEY"), {
     auth: { persistSession: false, autoRefreshToken: false },
@@ -234,7 +234,7 @@ async function run() {
     await admin
       .from("organizations")
       .select("id,knowledge_revision,slug")
-      .eq("id", SOURCE_ORG_ID)
+      .eq("id", sourceOrganizationId)
       .single(),
     "load synthetic knowledge source",
   );
@@ -242,14 +242,14 @@ async function run() {
     throw new Error("Refusing to clone a non-synthetic knowledge source");
   }
   const settings = dataOrThrow(
-    await admin.from("widget_settings").select("*").eq("organization_id", SOURCE_ORG_ID).single(),
+    await admin.from("widget_settings").select("*").eq("organization_id", sourceOrganizationId).single(),
     "load source widget settings",
   );
   const jobs = dataOrThrow(
     await admin
       .from("import_jobs")
       .select("*")
-      .eq("organization_id", SOURCE_ORG_ID)
+      .eq("organization_id", sourceOrganizationId)
       .eq("status", "completed")
       .order("created_at", { ascending: false })
       .limit(1),
@@ -261,7 +261,7 @@ async function run() {
     "load source pages",
   );
   const chunks = dataOrThrow(
-    await admin.from("document_chunks").select("*").eq("organization_id", SOURCE_ORG_ID).order("id"),
+    await admin.from("document_chunks").select("*").eq("organization_id", sourceOrganizationId).order("id"),
     "load source chunks",
   );
   if (pages.length === 0 || chunks.length === 0 || chunks.some((chunk) => !chunk.embedding)) {
@@ -285,16 +285,16 @@ async function run() {
   const legacy = await upsertFixture(admin, plans[0].id, source, FIXTURES.legacy, "legacy");
   const manifest = {
     generatedAt: new Date().toISOString(),
-    projectRef: EXPECTED_PROJECT_REF,
+    projectRef: expectedProjectRef,
     model: "gemini-3.5-flash-lite",
-    sourceOrganizationId: SOURCE_ORG_ID,
+    sourceOrganizationId,
     plan: plans[0].slug,
     candidate,
     legacy,
   };
   mkdirSync(dirname(MANIFEST_PATH), { recursive: true });
   writeFileSync(MANIFEST_PATH, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
-  console.log("Benchmark fixtures are ready in the Mumbai development project.");
+  console.log("Benchmark fixtures are ready in the configured development project.");
   console.log(`Candidate: ${candidate.pages} pages, ${candidate.chunks} chunks, ${candidate.credits} credits`);
   console.log(`Legacy: ${legacy.pages} pages, ${legacy.chunks} chunks, ${legacy.credits} credits`);
   console.log(`Manifest: ${MANIFEST_PATH}`);

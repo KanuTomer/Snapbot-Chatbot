@@ -10,7 +10,7 @@
     "expectedCitation": true
   },
   {
-    "question": "Which restaurant should I visit in Mumbai tonight?",
+    "question": "Which restaurant should I visit tonight?",
     "expectedKind": "no_answer",
     "expectedCitation": false
   }
