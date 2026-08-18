@@ -7,6 +7,11 @@ import type {
   LeadField,
 } from "@/lib/qualification/extract";
 import { toE164 } from "@/lib/qualification/phone";
+import {
+  DEFAULT_CONTACT_PREFERENCE,
+  parseContactPreference,
+  type ContactPreference,
+} from "@/lib/qualification/contact-preference";
 
 export type ConversationStage =
   | "discovery"
@@ -44,6 +49,7 @@ export type ConversationState = {
   conversationLanguage: ChatLanguage | null;
   conversationStage: ConversationStage | null;
   qualificationIgnoredCount: number;
+  contactPreference: ContactPreference;
 };
 
 const PENDING_TTL_MS = 45 * 60 * 1000;
@@ -106,6 +112,7 @@ export async function loadConversationState(input: {
     conversationLanguage: null,
     conversationStage: null,
     qualificationIgnoredCount: 0,
+    contactPreference: { ...DEFAULT_CONTACT_PREFERENCE },
   };
 
   if (!input.visitorId) {
@@ -141,7 +148,7 @@ export async function loadConversationState(input: {
     const { data } = await admin
       .from("visitor_profiles")
       .select(
-        "name, email, phone, phone_e164, company, team_size, budget, timeline, use_case, current_solution, profile_completeness, pending_intent, conversation_language, conversation_stage, qualification_ignored_count"
+        "name, email, phone, phone_e164, company, team_size, budget, timeline, use_case, current_solution, profile_completeness, pending_intent, conversation_language, conversation_stage, qualification_ignored_count, contact_preferences"
       )
       .eq("organization_id", input.orgId)
       .eq("visitor_id", input.visitorId)
@@ -168,6 +175,7 @@ export async function loadConversationState(input: {
       conversationLanguage: (data.conversation_language as ChatLanguage) || null,
       conversationStage: (data.conversation_stage as ConversationStage) || null,
       qualificationIgnoredCount: data.qualification_ignored_count ?? 0,
+      contactPreference: parseContactPreference(data.contact_preferences),
     };
   } catch {
     return empty;
@@ -205,6 +213,7 @@ export async function mergeExtractedFields(input: {
   pendingIntent?: PendingIntent | null;
   clearPending?: boolean;
   bumpIgnored?: boolean;
+  contactPreference?: ContactPreference;
 }): Promise<void> {
   if (!input.visitorId) return;
   if (
@@ -213,7 +222,8 @@ export async function mergeExtractedFields(input: {
     !input.bumpIgnored &&
     !input.pendingIntent &&
     !input.language &&
-    !input.stage
+    !input.stage &&
+    !input.contactPreference
   ) {
     return;
   }
@@ -296,6 +306,7 @@ export async function mergeExtractedFields(input: {
       input.language ?? existing?.conversation_language ?? null,
     conversation_stage: input.stage ?? existing?.conversation_stage ?? null,
     qualification_ignored_count: ignored,
+    contact_preferences: input.contactPreference ?? existing?.contact_preferences ?? DEFAULT_CONTACT_PREFERENCE,
     updated_at: now,
   };
 
@@ -317,6 +328,7 @@ export function applyConversationChanges(
     clearPending?: boolean;
     bumpIgnored?: boolean;
     pendingIntent?: PendingIntent | null;
+    contactPreference?: ContactPreference;
   }
 ): ConversationState {
   const profile = state.profile
@@ -372,6 +384,7 @@ export function applyConversationChanges(
     conversationLanguage: input.language ?? state.conversationLanguage,
     conversationStage: input.stage ?? state.conversationStage,
     qualificationIgnoredCount,
+    contactPreference: input.contactPreference ?? state.contactPreference,
   };
 }
 

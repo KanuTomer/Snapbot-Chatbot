@@ -25,6 +25,7 @@ export type ChatStreamRequestBody = {
   limit?: number;
   threshold?: number;
   browserLocale?: string;
+  chatSessionId?: string;
 };
 
 function isDeltaPayload(value: unknown): value is { text: string } {

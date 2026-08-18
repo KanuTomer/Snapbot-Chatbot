@@ -83,17 +83,17 @@ export function detectLanguage(
 }
 
 const NO_ANSWER_MESSAGES: Record<ChatLanguage, string> = {
-  en: "I don't have that detail handy right now. Share your name, email, and WhatsApp number—we'll get back to you soon.",
-  hi: "इस समय मेरे पास वह जानकारी तैयार नहीं है। कृपया अपना नाम, ईमेल और व्हाट्सऐप नंबर बताएं—हम जल्द आपसे संपर्क करेंगे।",
+  en: "I don't have that detail handy right now.",
+  hi: "इस समय मेरे पास वह जानकारी तैयार नहीं है।",
   hinglish:
-    "Abhi mere paas woh detail ready nahi hai. Apna name, email aur WhatsApp number share kariye—hum jaldi aapse contact karenge.",
+    "Abhi mere paas woh detail ready nahi hai.",
 };
 
 const LEAD_CAPTURE_MESSAGES: Record<ChatLanguage, string> = {
-  en: "I don't have that exact detail ready on my side yet. If you share your name, email, and WhatsApp or mobile number, our team can follow up with the right info shortly.",
-  hi: "मेरे पास अभी वह सटीक जानकारी तैयार नहीं है। अगर आप अपना नाम, ईमेल और व्हाट्सऐप या मोबाइल नंबर बता दें, तो हमारी टीम जल्द सही जानकारी के साथ आपसे संपर्क कर सकती है।",
+  en: "I don't have that exact detail ready on my side yet.",
+  hi: "मेरे पास अभी वह सटीक जानकारी तैयार नहीं है।",
   hinglish:
-    "Mere paas abhi woh exact detail ready nahi hai. Agar aap apna name, email aur WhatsApp ya mobile number share kar do, to hamari team jaldi sahi info ke saath aapse follow-up kar sakti hai.",
+    "Mere paas abhi woh exact detail ready nahi hai.",
 };
 
 const CONTACT_HEADINGS: Record<ChatLanguage, string> = {
@@ -103,8 +103,8 @@ const CONTACT_HEADINGS: Record<ChatLanguage, string> = {
 };
 
 const GENERIC_CONTACT_FALLBACK: Record<ChatLanguage, string> = {
-  en: "Share your name, email, and WhatsApp number above—we'll contact you soon.",
-  hi: "ऊपर अपना नाम, ईमेल और व्हाट्सऐप नंबर बताएं—हम जल्द संपर्क करेंगे।",
+  en: "Share a preferred contact method only if you'd like a follow-up.",
+  hi: "यदि आप फ़ॉलो-अप चाहते हैं तो अपनी पसंदीदा संपर्क विधि साझा करें।",
   hinglish:
     "Upar apna name, email aur WhatsApp number share kariye—hum jaldi contact karenge.",
 };

@@ -139,7 +139,7 @@ function BotBubble({
             <p className="mb-1 font-semibold text-[#525252]">Sources</p>
             {message.citations.map((c) => (
               <a
-                key={c.chunkId}
+                key={c.chunkId ?? `${c.pageUrl}-${c.index}`}
                 href={c.pageUrl}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -185,6 +185,19 @@ export function OrgChatTester({
   const [streamMode, setStreamMode] = useState(true);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const dashboardSessionRef = useRef<string | null>(null);
+
+  function getDashboardSessionId(): string {
+    if (dashboardSessionRef.current) return dashboardSessionRef.current;
+    const key = `snapbot-dashboard-chat-session:${orgId}`;
+    const stored = window.sessionStorage.getItem(key);
+    const id = stored && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(stored)
+      ? stored
+      : crypto.randomUUID();
+    window.sessionStorage.setItem(key, id);
+    dashboardSessionRef.current = id;
+    return id;
+  }
 
   const showChips =
     !hasInteracted && widgetAppearance.suggestedFaqs.length >= 2;
@@ -212,6 +225,7 @@ export function OrgChatTester({
         body: JSON.stringify({
           question: trimmed,
           importJobId: importJobId || undefined,
+          chatSessionId: getDashboardSessionId(),
         }),
       });
 
@@ -276,7 +290,11 @@ export function OrgChatTester({
     try {
       await consumeChatStream(
         `/api/organizations/${orgId}/chat/stream`,
-        { question: trimmed, importJobId: importJobId || undefined },
+        {
+          question: trimmed,
+          importJobId: importJobId || undefined,
+          chatSessionId: getDashboardSessionId(),
+        },
         {
           onDelta(delta) {
             setMessages((prev) => {

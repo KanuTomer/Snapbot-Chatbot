@@ -35,7 +35,17 @@ import {
 import { extractLeadEntities } from "@/lib/qualification/extract";
 import { composeQualificationAnswer } from "@/lib/qualification/follow-up";
 import { scheduleQualificationAnalysis } from "@/lib/qualification/schedule";
+import {
+  detectContactPreference,
+} from "@/lib/qualification/contact-preference";
 import { searchSimilarChunks } from "@/lib/rag/search";
+import {
+  EMPTY_CONVERSATION_MEMORY,
+  conversationContextForPrompt,
+  parseConversationMemory,
+  resolveConversationReference,
+  type ConversationMemory,
+} from "@/lib/chat/conversation-memory";
 import type { ChatCitation, ChatResponse, RetrievalResult } from "@/types";
 
 export type AnswerOptions = {
@@ -48,6 +58,7 @@ export type AnswerOptions = {
   apiKey?: string;
   knowledgeRevision?: number;
   conversationState?: ConversationState;
+  conversationMemory?: ConversationMemory;
   onDelta?: (text: string) => void;
   onFirstToken?: () => void;
   history?: ChatHistoryContext;
@@ -249,6 +260,18 @@ async function runRagAnswer(
   }
 
   const llmStart = performance.now();
+  const conversationContext = conversationContextForPrompt(
+    options.conversationMemory ?? EMPTY_CONVERSATION_MEMORY,
+    state ?? {
+      visitorId: null,
+      profile: null,
+      pendingIntent: null,
+      conversationLanguage: null,
+      conversationStage: null,
+      qualificationIgnoredCount: 0,
+      contactPreference: { email: "unknown", phone: "unknown", whatsapp: "unknown", noContact: false },
+    }
+  );
   let generated: Awaited<ReturnType<typeof generateChatAnswer>>;
   if (options.onDelta) {
     let fullText = "";
@@ -261,7 +284,8 @@ async function runRagAnswer(
         chunks,
         model,
         language,
-        geminiKey
+        geminiKey,
+        conversationContext
       )) {
         if (part.type === "delta") {
           if (!emittedFirstToken) {
@@ -294,7 +318,8 @@ async function runRagAnswer(
         chunks,
         model,
         language,
-        geminiKey
+        geminiKey,
+        conversationContext
       );
       if (generated.canAnswer && generated.answer) {
         markFirstToken();
@@ -307,7 +332,8 @@ async function runRagAnswer(
       chunks,
       model,
       language,
-      geminiKey
+      geminiKey,
+      conversationContext
     );
   }
   timings.geminiFull = Math.round(performance.now() - llmStart);
@@ -413,6 +439,32 @@ function scheduleExecutionPostprocess(result: ChatExecutionResult): void {
   });
 }
 
+/**
+ * Dashboard conversations do not have a visitor profile. Reconstruct their
+ * current-session lead facts from the already-sanitized, bounded memory so a
+ * correction on the next turn is available before any RAG or Gemini work.
+ */
+function restoreCurrentChatStateFromMemory(
+  state: ConversationState,
+  memory: ConversationMemory,
+  language: ChatLanguage
+): ConversationState {
+  return parseConversationMemory(memory).turns.reduce((current, turn) => {
+    if (turn.role !== "user") return current;
+    const extraction = extractLeadEntities(turn.text);
+    const preference = detectContactPreference(
+      turn.text,
+      current.contactPreference
+    );
+    return applyConversationChanges(current, {
+      extracted: extraction.fields,
+      language,
+      stage: inferConversationStage(turn.text, current.conversationStage),
+      contactPreference: preference,
+    });
+  }, state);
+}
+
 /** Legacy RAG-first execution (rollback when orchestrator disabled). */
 async function executeLegacyAnswer(
   orgId: string,
@@ -471,24 +523,43 @@ async function executeOrchestratedAnswer(
     });
   const tStateLoad = timer.since("state_start");
 
+  const restoredState = restoreCurrentChatStateFromMemory(
+    state,
+    options.conversationMemory ?? EMPTY_CONVERSATION_MEMORY,
+    language
+  );
   const extraction = extractLeadEntities(question);
-  const stage = inferConversationStage(question, state.conversationStage);
+  const stage = inferConversationStage(question, restoredState.conversationStage);
   const classified = classifyTurn({
     text: question,
     extraction,
-    pending: state.pendingIntent,
+    pending: restoredState.pendingIntent,
   });
   classification = classified.kind;
 
-  // Merge once in memory for this turn; persist the combined change after the
-  // response so profile bookkeeping never delays the first token.
-  const refreshedState = applyConversationChanges(state, {
+  const contactPreference = detectContactPreference(
+    question,
+    restoredState.contactPreference
+  );
+  const stateWithPreference = applyConversationChanges(restoredState, {
     extracted: extraction.fields,
     language,
     stage,
     clearPending: classified.answeredPending,
     bumpIgnored: classified.ignoredPending && !classified.answeredPending,
+    contactPreference,
   });
+  const memoryReference = resolveConversationReference({
+    question,
+    state: stateWithPreference,
+    memory: options.conversationMemory ?? EMPTY_CONVERSATION_MEMORY,
+  });
+
+  // Merge once in memory for this turn; persist the combined change after the
+  // response so profile bookkeeping never delays the first token. A recall
+  // turn is read-only: its wording must never be misinterpreted as a new lead
+  // field (for example, "what is my company?").
+  const refreshedState = stateWithPreference;
 
   let response: ChatResponse;
   let chunks: RetrievalResult[] = [];
@@ -496,7 +567,20 @@ async function executeOrchestratedAnswer(
   let cacheWrite: Parameters<typeof scheduleCachedAnswer>[0] | undefined;
   const ragTimings: RagTimings = {};
 
-  if (!classified.needRag) {
+  if (memoryReference) {
+    skippedRag = true;
+    response = {
+      answer: memoryReference.answer,
+      citations: memoryReference.citations.map((citation) => ({
+        ...citation,
+        chunkId: `memory-${citation.index}`,
+        similarity: 1,
+      })),
+      available: true,
+      language,
+      kind: "answer",
+    };
+  } else if (!classified.needRag) {
     skippedRag = true;
     if (classified.kind === "clarification") {
       response = {
@@ -567,12 +651,13 @@ async function executeOrchestratedAnswer(
   const stateUpdate: Parameters<typeof scheduleConversationStateMerge>[0] = {
     orgId,
     visitorId: history?.visitorId,
-    extracted: extraction.fields,
+    extracted: memoryReference ? [] : extraction.fields,
     language,
     stage,
     clearPending: classified.answeredPending,
     bumpIgnored: classified.ignoredPending && !classified.answeredPending,
     pendingIntent: pendingIntent ?? undefined,
+    contactPreference: refreshedState.contactPreference,
   };
 
   const finalState = pendingIntent

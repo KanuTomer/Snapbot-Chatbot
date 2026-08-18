@@ -10,16 +10,16 @@ import {
 } from "@/lib/chat/language";
 
 describe("chat language messages", () => {
-  it("returns friendly no-answer messages without knowledge base wording", () => {
+  it("returns friendly no-answer messages without knowledge-base or forced-contact wording", () => {
     expect(getNoAnswerMessage("en")).not.toContain("knowledge base");
-    expect(getNoAnswerMessage("en").toLowerCase()).toContain("whatsapp");
-    expect(getNoAnswerMessage("hi")).toContain("व्हाट्सऐप");
-    expect(getNoAnswerMessage("hinglish").toLowerCase()).toContain("whatsapp");
+    expect(getNoAnswerMessage("en").toLowerCase()).not.toContain("whatsapp");
+    expect(getNoAnswerMessage("hi")).not.toContain("व्हाट्सऐप");
+    expect(getNoAnswerMessage("hinglish").toLowerCase()).not.toContain("whatsapp");
   });
 
   it("returns localized contact headings and fallbacks", () => {
     expect(getContactHeading("en").toLowerCase()).toContain("reach");
-    expect(getGenericContactFallback("en").toLowerCase()).toContain("contact you soon");
+    expect(getGenericContactFallback("en").toLowerCase()).toContain("preferred contact method");
     expect(getContactHeading("hi")).toContain("संपर्क");
   });
 

@@ -1,6 +1,9 @@
 import type { ChatLanguage } from "@/lib/chat/language";
-import { getLeadCaptureMessage } from "@/lib/chat/language";
 import { isAiQualificationEnabled } from "@/lib/qualification/feature-flag";
+import {
+  isEmailContactAllowed,
+  isPhoneContactAllowed,
+} from "@/lib/qualification/contact-preference";
 import type { LeadField } from "@/lib/qualification/extract";
 import {
   buildPendingIntent,
@@ -102,6 +105,9 @@ function alreadyAsked(answer: string, question: string): boolean {
 function profileGaps(state?: ConversationState | null): Set<LeadField> {
   const gaps = new Set<LeadField>(LEAD_PRIORITY);
   const profile = state?.profile;
+  const preference = state?.contactPreference;
+  if (!isPhoneContactAllowed(preference)) gaps.delete("phone");
+  if (!isEmailContactAllowed(preference)) gaps.delete("email");
   if (!profile) return gaps;
 
   if (profile.phone) gaps.delete("phone");
@@ -113,6 +119,7 @@ function profileGaps(state?: ConversationState | null): Set<LeadField> {
   if (profile.timeline) gaps.delete("timeline");
   if (profile.use_case) gaps.delete("use_case");
   if (profile.current_solution) gaps.delete("current_solution");
+
   return gaps;
 }
 
@@ -152,8 +159,10 @@ function shouldAskFollowUp(input: {
   suppressFollowUp?: boolean;
   isKnowledgeAnswer?: boolean;
   pending: PendingIntent | null;
+  noContact?: boolean;
 }): boolean {
   if (input.suppressFollowUp) return false;
+  if (input.noContact) return false;
   if (input.gaps.size === 0) return false;
   if (input.pending) return false; // already waiting on an answer
   if (input.kind === "service_unavailable") return false;
@@ -295,13 +304,17 @@ export async function composeQualificationAnswer(
   const pending = options.state?.pendingIntent ?? null;
 
   if (options.kind === "no_answer") {
+    if (options.state?.contactPreference.noContact) {
+      return { text: normalizedAnswer, pending: null };
+    }
     if (!gaps.has("phone") && !gaps.has("email") && !gaps.has("name")) {
       return { text: normalizedAnswer, pending: null };
     }
-    const capture = getLeadCaptureMessage(language);
+    const field = gaps.has("phone") ? "phone" : gaps.has("email") ? "email" : "name";
+    const capture = `${normalizedAnswer}\n\n${QUESTIONS[field][language]}`;
     const nextPending = buildPendingIntent({
-      field: gaps.has("phone") ? "phone" : gaps.has("email") ? "email" : "name",
-      question: capture,
+      field,
+      question: QUESTIONS[field][language],
       source: "no_answer_capture",
       previous: pending,
     });
@@ -325,6 +338,7 @@ export async function composeQualificationAnswer(
       suppressFollowUp: options.suppressFollowUp,
       isKnowledgeAnswer: options.isKnowledgeAnswer,
       pending,
+      noContact: options.state?.contactPreference.noContact,
     })
   ) {
     return { text: normalizedAnswer, pending: null };

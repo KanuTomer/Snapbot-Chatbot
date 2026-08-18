@@ -39,6 +39,8 @@ export async function handleOrgChat(
       requestId,
       orgId,
       authenticatedUserId: options.authenticatedUserId,
+      dashboardSessionId:
+        options.source === "dashboard" ? parsed.data.chatSessionId : undefined,
     });
     prepared = true;
     const execution = await executeChatAnswer(orgId, parsed.data.question, {
@@ -50,6 +52,7 @@ export async function handleOrgChat(
       billingUserId: runtime.billingUserId,
       knowledgeRevision: runtime.knowledgeRevision,
       conversationState: runtime.conversationState,
+      conversationMemory: runtime.conversationMemory,
       browserLocale: parsed.data.browserLocale,
       history: { source: options.source ?? "dashboard" },
     });

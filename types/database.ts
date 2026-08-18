@@ -271,6 +271,7 @@ export type Database = {
           completed_at: string | null
           created_at: string
           credit_cost: number
+          dashboard_session_id: string | null
           expires_at: string
           message_cost: number
           organization_id: string
@@ -291,6 +292,7 @@ export type Database = {
           completed_at?: string | null
           created_at?: string
           credit_cost?: number
+          dashboard_session_id?: string | null
           expires_at: string
           message_cost?: number
           organization_id: string
@@ -311,6 +313,7 @@ export type Database = {
           completed_at?: string | null
           created_at?: string
           credit_cost?: number
+          dashboard_session_id?: string | null
           expires_at?: string
           message_cost?: number
           organization_id?: string
@@ -332,6 +335,13 @@ export type Database = {
             columns: ["billing_user_id"]
             isOneToOne: false
             referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "chat_request_reservations_dashboard_session_id_fkey"
+            columns: ["dashboard_session_id"]
+            isOneToOne: false
+            referencedRelation: "dashboard_chat_sessions"
             referencedColumns: ["id"]
           },
           {
@@ -449,6 +459,81 @@ export type Database = {
             columns: ["visitor_id"]
             isOneToOne: false
             referencedRelation: "widget_visitors"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      chat_session_memory: {
+        Row: {
+          created_at: string
+          dashboard_session_id: string | null
+          dashboard_user_id: string | null
+          expires_at: string
+          id: string
+          organization_id: string
+          turns: Json
+          updated_at: string
+          visitor_id: string | null
+          widget_session_id: string | null
+        }
+        Insert: {
+          created_at?: string
+          dashboard_session_id?: string | null
+          dashboard_user_id?: string | null
+          expires_at?: string
+          id?: string
+          organization_id: string
+          turns?: Json
+          updated_at?: string
+          visitor_id?: string | null
+          widget_session_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          dashboard_session_id?: string | null
+          dashboard_user_id?: string | null
+          expires_at?: string
+          id?: string
+          organization_id?: string
+          turns?: Json
+          updated_at?: string
+          visitor_id?: string | null
+          widget_session_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "chat_session_memory_dashboard_session_id_fkey"
+            columns: ["dashboard_session_id"]
+            isOneToOne: false
+            referencedRelation: "dashboard_chat_sessions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "chat_session_memory_dashboard_user_id_fkey"
+            columns: ["dashboard_user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "chat_session_memory_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "chat_session_memory_visitor_id_fkey"
+            columns: ["visitor_id"]
+            isOneToOne: false
+            referencedRelation: "widget_visitors"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "chat_session_memory_widget_session_id_fkey"
+            columns: ["widget_session_id"]
+            isOneToOne: false
+            referencedRelation: "widget_sessions"
             referencedColumns: ["id"]
           },
         ]
@@ -608,6 +693,48 @@ export type Database = {
           },
           {
             foreignKeyName: "credit_transactions_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      dashboard_chat_sessions: {
+        Row: {
+          created_at: string
+          expires_at: string
+          id: string
+          last_active_at: string
+          organization_id: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          expires_at?: string
+          id: string
+          last_active_at?: string
+          organization_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          expires_at?: string
+          id?: string
+          last_active_at?: string
+          organization_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "dashboard_chat_sessions_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "dashboard_chat_sessions_user_id_fkey"
             columns: ["user_id"]
             isOneToOne: false
             referencedRelation: "profiles"
@@ -1964,6 +2091,7 @@ export type Database = {
         Row: {
           budget: string | null
           company: string | null
+          contact_preferences: Json
           conversation_language: string | null
           conversation_stage: string | null
           country: string | null
@@ -1998,6 +2126,7 @@ export type Database = {
         Insert: {
           budget?: string | null
           company?: string | null
+          contact_preferences?: Json
           conversation_language?: string | null
           conversation_stage?: string | null
           country?: string | null
@@ -2032,6 +2161,7 @@ export type Database = {
         Update: {
           budget?: string | null
           company?: string | null
+          contact_preferences?: Json
           conversation_language?: string | null
           conversation_stage?: string | null
           country?: string | null
@@ -2382,10 +2512,20 @@ export type Database = {
         Args: { p_older_than_hours?: number }
         Returns: number
       }
-      complete_chat_request: {
-        Args: { p_postprocess: Json; p_request_id: string; p_state: Json }
-        Returns: Json
-      }
+      complete_chat_request:
+        | {
+            Args: { p_postprocess: Json; p_request_id: string; p_state: Json }
+            Returns: Json
+          }
+        | {
+            Args: {
+              p_memory: Json
+              p_postprocess: Json
+              p_request_id: string
+              p_state: Json
+            }
+            Returns: Json
+          }
       configure_chat_postprocess_cron: {
         Args: {
           p_vercel_protection_bypass: string
@@ -2472,15 +2612,26 @@ export type Database = {
           similarity: number
         }[]
       }
-      prepare_dashboard_chat: {
-        Args: {
-          p_authenticated_user_id: string
-          p_organization_id: string
-          p_request_id: string
-          p_reservation_ttl_seconds?: number
-        }
-        Returns: Json
-      }
+      prepare_dashboard_chat:
+        | {
+            Args: {
+              p_authenticated_user_id: string
+              p_dashboard_session_id: string
+              p_organization_id: string
+              p_request_id: string
+              p_reservation_ttl_seconds?: number
+            }
+            Returns: Json
+          }
+        | {
+            Args: {
+              p_authenticated_user_id: string
+              p_organization_id: string
+              p_request_id: string
+              p_reservation_ttl_seconds?: number
+            }
+            Returns: Json
+          }
       prepare_widget_chat: {
         Args: {
           p_ip_hash: string

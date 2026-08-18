@@ -104,7 +104,8 @@ function extractName(text: string): ExtractedField | null {
 
 function extractCompany(text: string): ExtractedField | null {
   const patterns = [
-    /(?:i(?:'m| am)?\s+from|working at|we are(?:\s+a)?|company(?:\s+is)?|from)\s+([A-Za-z0-9\u0900-\u097F][A-Za-z0-9\u0900-\u097F &.'-]{1,60})/i,
+    /(?:our|my|the)\s+company\s+is\s+([A-Za-z0-9\u0900-\u097F][A-Za-z0-9\u0900-\u097F &.'-]{1,60}?)(?=\s+(?:and|we|please)\b|[.,!?]|$)/i,
+    /(?:i(?:'m| am)?\s+from|working at|we are(?:\s+a)?|company\s+is|from)\s+([A-Za-z0-9\u0900-\u097F][A-Za-z0-9\u0900-\u097F &.'-]{1,60})/i,
     /(?:startup|company)\s+(?:called|named)\s+([A-Za-z0-9\u0900-\u097F][A-Za-z0-9\u0900-\u097F &.'-]{1,60})/i,
   ];
   for (const pattern of patterns) {
@@ -144,8 +145,22 @@ function extractTimeline(text: string): ExtractedField | null {
 }
 
 function extractTeamSize(text: string): ExtractedField | null {
+  const correction = text.match(
+    /\b(?:correction|corrected|actually)\b[\s,:-]*(?:it\s+is\s+)?(\d{1,5}\+?|\d{1,5}\s*-\s*\d{1,5})\s*,?\s*(?:not|instead of|rather than)\s*\d{1,5}\b/i
+  );
+  if (correction?.[1] && /\b(?:team|hiring|hires|headcount|volume|people|users)\b/i.test(text)) {
+    return { field: "team_size", value: clean(correction[1])!, confidence: 0.95 };
+  }
+
+  const plannedHires = text.match(
+    /\b(?:planning|plan(?:ning)?\s+for|expect(?:ing)?|aim(?:ing)?\s+for)\s+(?:to\s+)?(?:hire\s+)?(\d{1,5}\+?|\d{1,5}\s*-\s*\d{1,5})\s+hires?\b/i
+  );
+  if (plannedHires?.[1]) {
+    return { field: "team_size", value: clean(plannedHires[1])!, confidence: 0.9 };
+  }
+
   const match = text.match(
-    /(?:team(?:\s+size)?|we are|about)\s*[:\-]?\s*(\d{1,5}\+?|\d{1,5}\s*-\s*\d{1,5})\s*(?:people|users|members|seats)?/i
+    /(?:team(?:\s+size)?|we are|about|need|hiring|hires?|headcount|volume)\s*(?:is|are|of|for)?\s*[:\-]?\s*(\d{1,5}\+?|\d{1,5}\s*-\s*\d{1,5})\s*(?:people|users|members|seats|hires?)?/i
   );
   if (match?.[1]) {
     return { field: "team_size", value: clean(match[1])!, confidence: 0.75 };

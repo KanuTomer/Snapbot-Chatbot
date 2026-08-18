@@ -5,7 +5,14 @@ import { processQueuedChatPostprocess } from "@/lib/chat/postprocess-worker";
 import { decrypt } from "@/lib/crypto/encrypt";
 import { ProviderError } from "@/lib/providers/provider-error";
 import type { ConversationState } from "@/lib/qualification/conversation-state";
+import {
+  EMPTY_CONVERSATION_MEMORY,
+  buildConversationMemoryUpdate,
+  parseConversationMemory,
+  type ConversationMemory,
+} from "@/lib/chat/conversation-memory";
 import { callAdminRpc } from "@/lib/supabase/admin-rpc";
+import { toPublicChatCitations } from "@/lib/chat/public-citations";
 import type { ChatResponse } from "@/types";
 
 export type ChatPreparationTimings = {
@@ -26,6 +33,7 @@ export type ChatRuntimeContext = {
   geminiApiKey: string;
   knowledgeRevision: number;
   conversationState: ConversationState;
+  conversationMemory: ConversationMemory;
   widgetKeyVersion: number;
   timings: ChatPreparationTimings;
 };
@@ -43,6 +51,7 @@ type PreparePayload = {
   encryptedGeminiKey?: string | null;
   knowledgeRevision?: number;
   conversationState?: ConversationState;
+  conversationMemory?: ConversationMemory;
   widgetKeyVersion?: number;
   timings?: ChatPreparationTimings;
 };
@@ -117,7 +126,9 @@ function runtimeFromPayload(
       conversationLanguage: null,
       conversationStage: null,
       qualificationIgnoredCount: 0,
+      contactPreference: { email: "unknown", phone: "unknown", whatsapp: "unknown", noContact: false },
     },
+    conversationMemory: parseConversationMemory(payload.conversationMemory ?? EMPTY_CONVERSATION_MEMORY),
     widgetKeyVersion: payload.widgetKeyVersion ?? 1,
     timings: payload.timings ?? {},
   };
@@ -160,13 +171,16 @@ export async function prepareDashboardChat(input: {
   requestId: string;
   orgId: string;
   authenticatedUserId: string;
+  dashboardSessionId?: string | null;
 }): Promise<ChatRuntimeContext> {
-  const { data, error } = await callAdminRpc("prepare_dashboard_chat", {
+  const args: Record<string, string | number | null> = {
     p_request_id: input.requestId,
     p_organization_id: input.orgId,
     p_authenticated_user_id: input.authenticatedUserId,
     p_reservation_ttl_seconds: 300,
-  });
+  };
+  if (input.dashboardSessionId) args.p_dashboard_session_id = input.dashboardSessionId;
+  const { data, error } = await callAdminRpc("prepare_dashboard_chat", args);
   if (error) throw new Error(error.message);
   return runtimeFromPayload(parsePreparedWidgetChat(data), input.requestId);
 }
@@ -188,6 +202,11 @@ export async function completeChatRequest(input: {
       ...payload,
       resultPayload: input.response,
     },
+    p_memory: buildConversationMemoryUpdate({
+      question: payload.question,
+      answer: input.response.answer,
+      citations: toPublicChatCitations(input.response.citations),
+    }),
   });
   if (error) throw new Error(error.message);
   const result = data as {

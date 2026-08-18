@@ -32,6 +32,20 @@ select jsonb_build_object(
        and table_name = 'organizations'
        and column_name = 'widget_key_version'
   ),
+  'visitor_profile_contact_preferences_column', exists (
+    select 1 from information_schema.columns
+     where table_schema = 'public'
+       and table_name = 'visitor_profiles'
+       and column_name = 'contact_preferences'
+  ),
+  'chat_session_memory_table', to_regclass('public.chat_session_memory') is not null,
+  'dashboard_chat_sessions_table', to_regclass('public.dashboard_chat_sessions') is not null,
+  'chat_session_memory_expiry_cron', exists (
+    select 1 from cron.job
+     where jobname = 'snapbot-chat-memory-expiry-daily'
+       and schedule = '17 3 * * *'
+       and active
+  ),
   'chat_postprocess_queue', exists (
     select 1 from pgmq.meta where queue_name = 'chat_postprocess'
   ),
@@ -143,6 +157,18 @@ select jsonb_build_object(
   'authenticated_can_read_results', has_table_privilege(
     'authenticated', 'public.chat_request_results', 'SELECT'
   ),
+  'anon_can_read_chat_session_memory', has_table_privilege(
+    'anon', 'public.chat_session_memory', 'SELECT'
+  ),
+  'authenticated_can_read_chat_session_memory', has_table_privilege(
+    'authenticated', 'public.chat_session_memory', 'SELECT'
+  ),
+  'anon_can_read_dashboard_chat_sessions', has_table_privilege(
+    'anon', 'public.dashboard_chat_sessions', 'SELECT'
+  ),
+  'authenticated_can_read_dashboard_chat_sessions', has_table_privilege(
+    'authenticated', 'public.dashboard_chat_sessions', 'SELECT'
+  ),
   'authenticated_can_insert_organization_members', has_table_privilege(
     'authenticated', 'public.organization_members', 'INSERT'
   ),
@@ -207,11 +233,23 @@ select jsonb_build_object(
   'service_can_prepare_dashboard', has_function_privilege(
     'service_role', 'public.prepare_dashboard_chat(uuid,uuid,uuid,integer)', 'EXECUTE'
   ),
+  'anon_can_prepare_dashboard_with_session', has_function_privilege(
+    'anon', 'public.prepare_dashboard_chat(uuid,uuid,uuid,uuid,integer)', 'EXECUTE'
+  ),
+  'service_can_prepare_dashboard_with_session', has_function_privilege(
+    'service_role', 'public.prepare_dashboard_chat(uuid,uuid,uuid,uuid,integer)', 'EXECUTE'
+  ),
   'anon_can_complete_chat', has_function_privilege(
     'anon', 'public.complete_chat_request(uuid,jsonb,jsonb)', 'EXECUTE'
   ),
   'service_can_complete_chat', has_function_privilege(
     'service_role', 'public.complete_chat_request(uuid,jsonb,jsonb)', 'EXECUTE'
+  ),
+  'anon_can_complete_chat_with_memory', has_function_privilege(
+    'anon', 'public.complete_chat_request(uuid,jsonb,jsonb,jsonb)', 'EXECUTE'
+  ),
+  'service_can_complete_chat_with_memory', has_function_privilege(
+    'service_role', 'public.complete_chat_request(uuid,jsonb,jsonb,jsonb)', 'EXECUTE'
   ),
   'anon_can_release_chat', has_function_privilege(
     'anon', 'public.release_chat_request(uuid,text)', 'EXECUTE'

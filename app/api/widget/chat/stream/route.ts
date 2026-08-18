@@ -135,6 +135,7 @@ export async function POST(request: Request) {
             apiKey: runtime.geminiApiKey,
             knowledgeRevision: runtime.knowledgeRevision,
             conversationState: runtime.conversationState,
+            conversationMemory: runtime.conversationMemory,
             browserLocale: parsed.data.browserLocale,
             billingUserId: runtime.billingUserId,
             history: {

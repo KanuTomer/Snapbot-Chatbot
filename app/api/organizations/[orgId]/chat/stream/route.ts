@@ -55,6 +55,7 @@ export async function POST(request: Request, context: RouteContext) {
         requestId,
         orgId,
         authenticatedUserId: user.id,
+        dashboardSessionId: parsed.data.chatSessionId,
       })
     );
   } catch (error) {
@@ -86,6 +87,7 @@ export async function POST(request: Request, context: RouteContext) {
           billingUserId: runtime.billingUserId,
           knowledgeRevision: runtime.knowledgeRevision,
           conversationState: runtime.conversationState,
+          conversationMemory: runtime.conversationMemory,
           history: { source: "dashboard" },
           onFirstToken: () => perf.firstToken(),
           onDelta: (text) => {
