@@ -84,6 +84,22 @@ describe("conversation memory", () => {
     expect(result?.answer).toMatch(/sources/i);
   });
 
+  it("does not mistake ordinary product support wording for a citation follow-up", () => {
+    const result = resolveConversationReference({
+      question: "How does LitmusTest Synthetic support fair candidate comparisons?",
+      state,
+      memory: {
+        turns: [{
+          role: "assistant",
+          text: "It uses structured interviews.",
+          citations: [{ index: 1, pageTitle: "Product", pageUrl: "https://example.com/product" }],
+        }],
+      },
+    });
+
+    expect(result).toBeNull();
+  });
+
   it("recalls an explicit email-only preference without exposing contact details", () => {
     const result = resolveConversationReference({
       question: "What do you remember about my contact preference?",

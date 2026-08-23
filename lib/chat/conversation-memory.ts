@@ -128,7 +128,13 @@ export function conversationContextForPrompt(
 }
 
 function asksForSources(question: string): boolean {
-  return /\b(?:source|sources|citation|citations|cite|link|evidence|support(?:s|ing)?)\b/i.test(question);
+  if (/\b(?:source|sources|citation|citations|cite|link|evidence)\b/i.test(question)) {
+    return true;
+  }
+
+  return /\b(?:what|which)\s+support(?:s|ed)?\s+(?:that|this|the\s+(?:claim|answer|statement))\b/i.test(
+    question
+  );
 }
 
 function asksForRecall(question: string): boolean {
