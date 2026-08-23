@@ -23,7 +23,7 @@ queue. The JSON chat endpoint remains available for compatible integrations.
 
 ## Quick start
 
-Requirements: Node.js 20 or later, npm, and a Supabase project. A Gemini API
+Requirements: Node.js 22, npm, and a Supabase project. A Gemini API
 key is configured after sign-in through **Admin → Provider Keys**; do not put
 provider keys in client-side environment variables.
 
@@ -38,21 +38,15 @@ npm run supabase:types
 npm run dev
 ```
 
-Fill `.env.local` with your own Supabase URL, anon key, service-role key, and
-strong `ENCRYPTION_SECRET` and `CRON_SECRET` values. The file is ignored by
+Fill `.env.local` with your own Supabase URL, publishable key, secret key, and
+strong `ENCRYPTION_SECRET` and `CRON_SECRET` values. Legacy anon and
+service-role variable names remain temporary fallbacks. The file is ignored by
 Git. Never commit real credentials.
 
 For a complete first deployment, including approved widget origins and the
 durable post-processing worker, read [the deployment guide](docs/PRODUCTION.md).
 
-## Architecture and verification
-
-- [Architecture reference](docs/workingDoc.md)
-- [Improvement report](docs/CHATBOT_IMPROVEMENTS_REPORT.md)
-- [Benchmark guide](docs/BENCHMARK.md) — optional engineering evaluation;
-  the three-question synthetic smoke test is the normal quick check.
-- [Legacy migration archive](supabase/legacy-migrations/README.md) — audit
-  material only; new installations use `supabase/migrations`.
+## Verification
 
 Run the local quality gate before contributing:
 
@@ -66,11 +60,10 @@ npm audit --omit=dev
 
 ## Deployment notes
 
-- Apply the timestamped files in `supabase/migrations` in order. Do not run the
-  legacy migration archive against a new project.
+- Apply the timestamped files in `supabase/migrations` in order.
 - Set exact approved origins for every embedded widget. An empty approved-origin
   list deliberately disables browser access.
-- Keep `SUPABASE_SERVICE_ROLE_KEY`, `ENCRYPTION_SECRET`, `CRON_SECRET`, and
+- Keep `SUPABASE_SECRET_KEY`, `ENCRYPTION_SECRET`, `CRON_SECRET`, and
   provider credentials server-only. `NEXT_PUBLIC_*` values are visible to the
   browser.
 - Configure the post-processing worker after your deployment URL is known, as
@@ -82,8 +75,3 @@ Please do not file public issues containing credentials, security vulnerabilitie
 or customer data. Report security concerns privately to the repository owner
 through GitHub's private security-reporting channel, or contact the maintainer
 directly if that channel is unavailable.
-
-## License
-
-No license file is currently included. Add an explicit license before treating
-this repository as reusable open-source software.

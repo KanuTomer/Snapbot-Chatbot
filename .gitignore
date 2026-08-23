@@ -13,11 +13,7 @@
 # testing
 /coverage
 /.benchmark/
-
-# local benchmark credentials and raw artifacts
-/.env.benchmark
 /.env.chat-postprocess.local
-/benchmark-results/
 
 # next.js
 /.next/

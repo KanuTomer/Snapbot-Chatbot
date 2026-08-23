@@ -10,6 +10,13 @@ const migration = readFileSync(
   ),
   "utf8",
 );
+const optionalBypassMigration = readFileSync(
+  resolve(
+    process.cwd(),
+    "supabase/migrations/20260823172843_make_vercel_cron_bypass_optional.sql",
+  ),
+  "utf8",
+);
 const manager = readFileSync(
   resolve(process.cwd(), "scripts/manage-chat-postprocess-cron.mjs"),
   "utf8",
@@ -66,22 +73,30 @@ describe("chat post-processing Cron migration", () => {
     );
   });
 
-  it("sends independent Vault-backed Vercel and application credentials", () => {
-    expect(migration).toContain("[.]vercel[.]app$");
-    expect(migration).toContain("snapbot_chat_postprocess_worker_url");
-    expect(migration).toContain("snapbot_chat_postprocess_worker_token");
-    expect(migration).toContain("snapbot_chat_postprocess_vercel_bypass");
-    expect(migration).toContain(
+  it("uses required worker credentials and an optional Vercel bypass", () => {
+    expect(optionalBypassMigration).toContain("[.]vercel[.]app$");
+    expect(optionalBypassMigration).toContain("snapbot_chat_postprocess_worker_url");
+    expect(optionalBypassMigration).toContain("snapbot_chat_postprocess_worker_token");
+    expect(optionalBypassMigration).toContain(
+      "p_vercel_protection_bypass text default null",
+    );
+    expect(optionalBypassMigration).toContain(
+      "if v_vercel_bypass is not null then",
+    );
+    expect(optionalBypassMigration).toContain(
       "'x-vercel-protection-bypass', v_vercel_bypass",
     );
-    expect(migration).toContain(
+    expect(optionalBypassMigration).toContain(
       "'Authorization', 'Bearer ' || v_worker_token",
     );
-    expect(migration).toContain("'secretsStoredInVault', 3");
-    expect(migration).toContain("'vaultSecretsPresent', v_secret_count");
-    expect(migration).not.toMatch(/'workerToken'|'decryptedSecret'/i);
+    expect(optionalBypassMigration).toContain(
+      "'requiredSecretsStoredInVault', 2",
+    );
+    expect(optionalBypassMigration).not.toMatch(
+      /'workerToken'|'decryptedSecret'/i,
+    );
     expect(manager).toContain("p_vercel_protection_bypass");
-    expect(manager).toContain('required("CHAT_POSTPROCESS_VERCEL_BYPASS")');
+    expect(manager).toContain('optional("CHAT_POSTPROCESS_VERCEL_BYPASS")');
     expect(environmentTemplate).toContain(
       "CHAT_POSTPROCESS_VERCEL_BYPASS=",
     );

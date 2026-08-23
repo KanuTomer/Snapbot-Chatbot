@@ -2528,7 +2528,7 @@ export type Database = {
           }
       configure_chat_postprocess_cron: {
         Args: {
-          p_vercel_protection_bypass: string
+          p_vercel_protection_bypass?: string
           p_worker_base_url: string
           p_worker_token: string
         }

@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 
-import { shouldExposeBenchmarkTimings } from "@/lib/api/benchmark-access";
 import { widgetCorsPreflightResponse, widgetCorsResponse } from "@/lib/api/cors";
 import { resolveWidgetCorsOrigins } from "@/lib/api/widget-cors-policy";
 import {
@@ -160,11 +159,9 @@ export async function POST(request: Request) {
       composition: execution.timings.compose,
       settlement,
     };
-    const exposeTimings = shouldExposeBenchmarkTimings(request);
     const publicResponse = {
       ...execution.response,
       citations: toLegacyPublicChatCitations(execution.response.citations),
-      ...(exposeTimings ? { timing } : {}),
     };
     perf.log({ success: true, kind: execution.response.kind, ...timing });
     return respond(
@@ -172,13 +169,6 @@ export async function POST(request: Request) {
       200,
       {
         "X-Request-Id": requestId,
-        ...(exposeTimings
-          ? {
-              "Server-Timing": `total;dur=${perf.snapshot().totalMs}`,
-              "X-Chat-Cache": cacheStatus,
-              "X-Chat-Timing": JSON.stringify(timing),
-            }
-          : {}),
       },
       [security.origin],
     );

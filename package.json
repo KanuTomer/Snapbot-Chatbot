@@ -1,7 +1,10 @@
 {
-  "name": "my-app",
-  "version": "0.1.0",
+  "name": "shunyity-chatbot",
+  "version": "1.0.0",
   "private": true,
+  "engines": {
+    "node": "22.x"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -16,11 +19,8 @@
     "supabase:push:dry": "supabase db push --dry-run",
     "supabase:push": "supabase db push",
     "supabase:types": "supabase gen types typescript --linked --schema public > types/database.ts",
-    "benchmark:fixtures": "node scripts/setup-benchmark-fixtures.mjs",
-    "verify:benchmark-settlement": "node scripts/verify-benchmark-settlement.mjs",
     "cron:chat": "node scripts/manage-chat-postprocess-cron.mjs",
-    "verify:secure-chat": "node scripts/verify-secure-chat-integration.mjs",
-    "eval:stream": "node scripts/evaluate-widget-stream.mjs"
+    "verify:secure-chat": "node scripts/verify-secure-chat-integration.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.5.0",

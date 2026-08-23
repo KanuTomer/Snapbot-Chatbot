@@ -1,7 +1,6 @@
 import { after, NextResponse } from "next/server";
 
 import { getAuthenticatedUser, verifyOrgMembership } from "@/lib/api/auth";
-import { shouldExposeBenchmarkTimings } from "@/lib/api/benchmark-access";
 import { executeChatAnswer } from "@/lib/chat/answer";
 import { toPublicChatCitations } from "@/lib/chat/public-citations";
 import { createChatRequestPerf } from "@/lib/chat/request-perf";
@@ -72,7 +71,6 @@ export async function POST(request: Request, context: RouteContext) {
     );
   }
 
-  const exposeTimings = shouldExposeBenchmarkTimings(request);
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       let visibleText = "";
@@ -116,26 +114,6 @@ export async function POST(request: Request, context: RouteContext) {
             language: execution.response.language,
             available: execution.response.available,
             contact: execution.response.contact,
-            ...(exposeTimings
-              ? {
-                  timing: {
-                    prepare: runtime.timings.total,
-                    state: execution.timings.state,
-                    cache: execution.timings.cacheLookup,
-                    cacheStatus: execution.timings.skippedRag
-                      ? "skip"
-                      : execution.timings.cacheHit
-                        ? "hit"
-                        : "miss",
-                    embedding: execution.timings.embed,
-                    search: execution.timings.search,
-                    geminiFirstToken: execution.timings.geminiFirstToken,
-                    geminiFull: execution.timings.geminiFull,
-                    composition: execution.timings.compose,
-                    settlement,
-                  },
-                }
-              : {}),
           })
         );
         perf.log({ success: true, kind: execution.response.kind, settlement });
@@ -185,9 +163,6 @@ export async function POST(request: Request, context: RouteContext) {
       "X-Accel-Buffering": "no",
       "X-Request-Id": requestId,
       "X-Chat-Stream": "sse",
-      ...(exposeTimings
-        ? { "Server-Timing": `prepare;dur=${runtime.timings.total ?? 0}` }
-        : {}),
     },
   });
 }

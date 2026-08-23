@@ -5,7 +5,6 @@ import {
   widgetCorsPreflightResponse,
   widgetCorsResponse,
 } from "@/lib/api/cors";
-import { shouldExposeBenchmarkTimings } from "@/lib/api/benchmark-access";
 import { resolveWidgetCorsOrigins } from "@/lib/api/widget-cors-policy";
 import {
   verifyWidgetChatContext,
@@ -124,7 +123,6 @@ export async function POST(request: Request) {
     });
   }
 
-  const exposeTimings = shouldExposeBenchmarkTimings(request);
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       let visibleText = "";
@@ -189,7 +187,6 @@ export async function POST(request: Request) {
             language: execution.response.language,
             available: execution.response.available,
             contact: execution.response.contact,
-            ...(exposeTimings ? { timing } : {}),
           })
         );
         perf.log({ success: true, kind: execution.response.kind, ...timing });
@@ -239,18 +236,6 @@ export async function POST(request: Request) {
       "X-Accel-Buffering": "no",
       "X-Request-Id": requestId,
       "X-Chat-Stream": "sse",
-      ...(exposeTimings
-        ? {
-            "Server-Timing": [
-              `prepare;dur=${runtime.timings.total ?? 0}`,
-              `authorization;dur=${runtime.timings.authorization ?? 0}`,
-              `rate-limit;dur=${runtime.timings.rateLimit ?? 0}`,
-              `billing;dur=${runtime.timings.billing ?? 0}`,
-              `provider-key;dur=${runtime.timings.modelKey ?? 0}`,
-              `state;dur=${runtime.timings.state ?? 0}`,
-            ].join(", "),
-          }
-        : {}),
     },
   });
 }

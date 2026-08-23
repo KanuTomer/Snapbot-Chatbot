@@ -9,7 +9,7 @@ const migration = readFileSync(
     "supabase/migrations/20260815100000_defer_qualification_postprocess.sql"
   ),
   "utf8"
-);
+).replace(/\r\n/g, "\n");
 
 function functionBody(name: string): string {
   const start = migration.indexOf(`create or replace function public.${name}`);

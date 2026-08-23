@@ -128,17 +128,8 @@ describe("public widget chat response boundaries", () => {
 
   afterEach(() => vi.unstubAllEnvs());
 
-  it("does not expose timing details in production even with a benchmark header", async () => {
-    vi.stubEnv(
-      "BENCHMARK_ACCESS_TOKEN",
-      "benchmark-token-that-is-long-enough-for-tests"
-    );
-    const response = await postWidgetChat(
-      request("/api/widget/chat", {
-        "X-Benchmark-Token":
-          "benchmark-token-that-is-long-enough-for-tests",
-      })
-    );
+  it("does not expose internal timing details from the public JSON response", async () => {
+    const response = await postWidgetChat(request("/api/widget/chat"));
     const body = await response.json();
 
     expect(body).not.toHaveProperty("timing");

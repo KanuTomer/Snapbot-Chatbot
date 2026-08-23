@@ -75,8 +75,10 @@ function dashboardPrepare(admin, requestId, organizationId, ownerId) {
 async function run() {
   loadLocalEnv();
   const url = required("NEXT_PUBLIC_SUPABASE_URL");
-  const anonKey = required("NEXT_PUBLIC_SUPABASE_ANON_KEY");
-  const serviceKey = required("SUPABASE_SERVICE_ROLE_KEY");
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim()
+    || required("NEXT_PUBLIC_SUPABASE_ANON_KEY");
+  const serviceKey = process.env.SUPABASE_SECRET_KEY?.trim()
+    || required("SUPABASE_SERVICE_ROLE_KEY");
   const expectedProjectRef = required("SNAPBOT_SECURE_CHAT_EXPECTED_PROJECT_REF");
   assert(
     new URL(url).hostname.startsWith(`${expectedProjectRef}.`),

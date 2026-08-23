@@ -20,8 +20,7 @@ project and Vercel environment for development, staging, and production.
    npx supabase db lint --linked --schema public
    ```
 
-   Use only `supabase/migrations`. The `supabase/legacy-migrations` directory
-   is a read-only audit archive and must not be applied to a new project.
+   Apply only the timestamped files in `supabase/migrations`.
 
 ## 2. Configure application variables
 
@@ -32,8 +31,8 @@ real values or expose server-only variables through `NEXT_PUBLIC_*` names.
 |---|---|
 | `NEXT_PUBLIC_APP_URL` | Exact public application origin, with no path or trailing slash. |
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL. |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Browser-safe Supabase anon key. |
-| `SUPABASE_SERVICE_ROLE_KEY` | Server-only Supabase administrative key. |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Browser-safe Supabase publishable key. The legacy anon variable remains a temporary fallback. |
+| `SUPABASE_SECRET_KEY` | Server-only Supabase secret key. The legacy service-role variable remains a temporary fallback. |
 | `ENCRYPTION_SECRET` | Stable server-only secret used to encrypt provider keys at rest. Do not rotate it without a provider-key re-encryption plan. |
 | `CRON_SECRET` | Unique server-only secret of at least 32 random characters for internal workers. |
 | `WIDGET_ALLOWED_ORIGINS` | Optional legacy CORS fallback. Per-organization approved origins remain authoritative. |
@@ -74,8 +73,8 @@ the application URL and `CRON_SECRET` exist. Create an ignored local file from
 - the expected Supabase project reference;
 - the exact deployed application origin;
 - the same `CRON_SECRET` used by the application; and
-- an optional host automation-bypass secret, if deployment protection requires
-  one.
+- an optional host automation-bypass secret only when deployment protection
+  requires one. Leave it blank for a public isolated pilot.
 
 Run:
 
@@ -99,9 +98,8 @@ Use synthetic knowledge and a dedicated test organization:
    error details.
 
 Then confirm the queue drains and a following turn sees the expected history
-and lead state. The checked-in three-question fixture is documented in
-[`BENCHMARK.md`](./BENCHMARK.md). Use the full benchmark only for a formal
-architecture comparison.
+and lead state. Include one correction-and-recall turn to confirm current-chat
+memory remains private to the active session.
 
 ## 7. Before production
 

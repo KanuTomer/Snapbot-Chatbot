@@ -30,6 +30,16 @@ function required(name) {
   return value;
 }
 
+function optional(name) {
+  return process.env[name]?.trim() || null;
+}
+
+function serviceKey() {
+  return process.env.SUPABASE_SECRET_KEY?.trim()
+    || process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()
+    || required("SUPABASE_SECRET_KEY");
+}
+
 function assertExpectedProject(url, expectedRef) {
   const hostname = new URL(url).hostname;
   if (hostname !== `${expectedRef}.supabase.co`) {
@@ -68,7 +78,7 @@ async function run() {
 
   const admin = createClient(
     supabaseUrl,
-    required("SUPABASE_SERVICE_ROLE_KEY"),
+    serviceKey(),
     { auth: { persistSession: false, autoRefreshToken: false } },
   );
 
@@ -77,7 +87,7 @@ async function run() {
     result = await rpc(admin, "configure_chat_postprocess_cron", {
       p_worker_base_url: required("CHAT_POSTPROCESS_WORKER_ORIGIN"),
       p_worker_token: required("CHAT_POSTPROCESS_WORKER_TOKEN"),
-      p_vercel_protection_bypass: required("CHAT_POSTPROCESS_VERCEL_BYPASS"),
+      p_vercel_protection_bypass: optional("CHAT_POSTPROCESS_VERCEL_BYPASS"),
     });
   } else if (action === "disable") {
     result = await rpc(admin, "disable_chat_postprocess_cron", {
