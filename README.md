@@ -15,7 +15,8 @@ queue. The JSON chat endpoint remains available for compatible integrations.
 - Embeddable, customizable website widget with streamed answers and citations.
 - Organization-scoped knowledge imports, semantic search, and revision-aware
   answer caching.
-- Encrypted Gemini and Firecrawl provider keys managed in the admin UI.
+- Encrypted per-user Gemini keys for BYOK accounts, plus centrally managed
+  Gemini and Firecrawl keys for optional managed plans.
 - Widget origin policy, short-lived signed sessions, layered rate limits, and
   reservation-based usage accounting.
 - Conversation history, qualification, and lead scoring processed durably.
@@ -23,9 +24,10 @@ queue. The JSON chat endpoint remains available for compatible integrations.
 
 ## Quick start
 
-Requirements: Node.js 22, npm, and a Supabase project. A Gemini API
-key is configured after sign-in through **Admin → Provider Keys**; do not put
-provider keys in client-side environment variables.
+Requirements: Node.js 22, npm, and a Supabase project. New users are placed on
+the BYOK free trial and add their own Gemini key through **Settings → API Keys**.
+Firecrawl remains a platform key configured through **Admin → Provider Keys**.
+Do not put provider keys in client-side environment variables.
 
 ```powershell
 npm install

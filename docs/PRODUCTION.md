@@ -39,9 +39,11 @@ real values or expose server-only variables through `NEXT_PUBLIC_*` names.
 | `PROVIDER_ALERT_EMAIL` | Optional explicit operational mailbox. If unset, alerts are not sent. |
 
 Add payment, email, analytics, messaging, and provider variables only for the
-features you enable. Configure the Gemini platform key after an administrator
-signs in: **Admin → Provider Keys**. The key is validated then encrypted in the
-database; it is not a browser variable.
+features you enable. New users configure their own Gemini key through
+**Settings → API Keys** as part of BYOK onboarding. Configure Firecrawl—and a
+Gemini platform key only if managed plans will be offered—after an administrator
+signs in through **Admin → Provider Keys**. Keys are validated then encrypted in
+the database; they are not browser variables.
 
 ## 3. Deploy the application
 
