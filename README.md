@@ -24,8 +24,9 @@ queue. The JSON chat endpoint remains available for compatible integrations.
 
 ## Quick start
 
-Requirements: Node.js 22, npm, and a Supabase project. New users are placed on
-the BYOK free trial and add their own Gemini key through **Settings → API Keys**.
+Requirements: Node.js 22, npm, and a Supabase project. The legacy plan split is
+preserved: Free Trial and Growth Managed use the platform Gemini key, while
+Growth BYOK users add their own Gemini key through **Settings → API Keys**.
 Firecrawl remains a platform key configured through **Admin → Provider Keys**.
 Do not put provider keys in client-side environment variables.
 
