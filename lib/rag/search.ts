@@ -19,10 +19,12 @@ type SearchOptions = {
 
 /**
  * The similarity threshold is set on Gemini's scale. OpenAI's embeddings score
- * related text lower (roughly 0.3–0.6), so the same setting is scaled down for
- * them: the default of 0.50 becomes 0.30.
+ * related text lower, so the same setting is scaled down for them: the default
+ * of 0.50 becomes 0.20. In a test on 22 Dec 2026, questions the content answers
+ * scored 0.21–0.70, with Hindi and Hinglish lowest. Unrelated text above the
+ * threshold is harmless: the chat model still declines to answer from it.
  */
-const OPENAI_SIMILARITY_SCALE = 0.6;
+const OPENAI_SIMILARITY_SCALE = 0.4;
 
 type MatchRow = {
   id: string;

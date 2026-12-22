@@ -24,7 +24,7 @@ let cache: { key: string; models: OpenAIModelOption[]; expires: number } | null 
 export function isOpenAIChatModel(id: string): boolean {
   return (
     /^(gpt-|chat-|o\d)/.test(id) &&
-    !/(audio|realtime|transcribe|translate|tts|whisper|image|live|embedding|moderation|search|instruct|codex|cyber|rosalind|oss|computer-use|deep-research)/.test(id) &&
+    !/(audio|realtime|transcribe|translate|tts|whisper|image|live|embedding|moderation|search|instruct|codex|cyber|rosalind|oss|healthcare|computer-use|deep-research)/.test(id) &&
     !/-pro(-|$)/.test(id)
   );
 }

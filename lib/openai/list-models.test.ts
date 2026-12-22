@@ -39,6 +39,7 @@ describe("isOpenAIChatModel", () => {
     "gpt-transcribe",
     "gpt-5.5-pro",
     "gpt-6.2-cyber",
+    "gpt-6-luna-healthcare",
     "omni-moderation-latest",
   ])("hides %s", (id) => expect(isOpenAIChatModel(id)).toBe(false));
 });
