@@ -266,7 +266,7 @@ async function runRagAnswer(
     ? AbortSignal.any([options.signal, retrieval.signal])
     : retrieval.signal;
   const retrievalTask = (async () => {
-    const geminiKey = options.apiKey ?? (await resolveApiKey("gemini"));
+    const geminiKey = options.apiKey ?? (await resolveApiKey("ai"));
     retrievalSignal.throwIfAborted();
 
     countCall(timings, "embedCalls");

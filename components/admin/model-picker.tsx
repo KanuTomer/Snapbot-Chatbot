@@ -106,7 +106,11 @@ export function ModelPicker({ value, onChange, models, prices, disabled }: Model
                         />
                         <span className="min-w-0 flex-1 truncate">{model.id}</span>
                         <span className="shrink-0 text-xs text-muted-foreground">
-                          {price ? priceLabel(price) : "No price"}
+                          {model.shutdownDate
+                            ? `Retires ${model.shutdownDate}`
+                            : price
+                              ? priceLabel(price)
+                              : "No price"}
                         </span>
                       </button>
                     );

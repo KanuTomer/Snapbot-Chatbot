@@ -1,6 +1,10 @@
-import type { GeminiModelOption } from "@/lib/gemini/list-models";
-
-export type ModelOption = GeminiModelOption & { chat: boolean };
+export type ModelOption = {
+  id: string;
+  displayName: string;
+  chat: boolean;
+  /** YYYY-MM-DD, when the provider has announced its retirement. */
+  shutdownDate?: string;
+};
 
 export type ModelGroup = { label: "Recommended" | "Other"; items: ModelOption[] };
 

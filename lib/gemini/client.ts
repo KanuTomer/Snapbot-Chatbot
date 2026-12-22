@@ -6,9 +6,10 @@ import {
 import { chatThinkingConfig, createGenAIClient } from "@/lib/gemini/genai-client";
 import { getDefaultChatModel } from "@/lib/system/default-ai-model";
 import {
-  GEMINI_KEY_REQUIRED,
+  AI_KEY_REQUIRED,
   requireProvidedApiKey,
 } from "@/lib/providers/require-api-key";
+import { aiProviderForKey } from "@/lib/openai/client";
 import { wrapProviderError } from "@/lib/providers/provider-error";
 
 const MAX_CONTENT_CHARS = 120_000;
@@ -47,6 +48,12 @@ export function faqTargetCount(contentLength: number, max: number): number {
   return Math.min(max, Math.max(MIN_FAQS, byContent));
 }
 
+/** OpenAI's JSON mode can't return a bare array, so it wraps the list in an object. */
+function unwrapList(value: unknown): unknown {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
+  return Object.values(value).find(Array.isArray) ?? value;
+}
+
 export async function generateFaqsFromContent(
   content: string,
   count = 50,
@@ -57,7 +64,7 @@ export async function generateFaqsFromContent(
   try {
     const faqModel = modelId ?? (await getDefaultChatModel());
     const ai = createGenAIClient(
-      requireProvidedApiKey(apiKey, GEMINI_KEY_REQUIRED)
+      requireProvidedApiKey(apiKey, AI_KEY_REQUIRED)
     );
     const target = faqTargetCount(content.length, count);
 
@@ -96,7 +103,7 @@ ${content}`;
 
     let parsed: unknown;
     try {
-      parsed = JSON.parse(text);
+      parsed = unwrapList(JSON.parse(text));
     } catch {
       throw new Error("Failed to parse FAQ generation response");
     }
@@ -134,6 +141,6 @@ ${content}`;
 
     return distinct.slice(0, target);
   } catch (error) {
-    throw wrapProviderError("gemini", "faq_generation", error);
+    throw wrapProviderError(aiProviderForKey(apiKey), "faq_generation", error);
   }
 }

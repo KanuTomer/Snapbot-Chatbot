@@ -6,6 +6,8 @@ import { encrypt } from "@/lib/crypto/encrypt";
 import { requireStaffAdmin } from "@/lib/api/auth";
 import { notifyAdmins } from "@/lib/notifications/admin-alerts";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { resolveApiKey } from "@/lib/providers/resolver";
+import { syncDefaultModel } from "@/lib/providers/sync-default-model";
 import type { ActionResult, ApiProvider } from "@/types";
 import type { Json } from "@/types/database";
 import {
@@ -13,8 +15,27 @@ import {
   validateProviderKey,
 } from "@/lib/providers/validate-key";
 
-const PROVIDER_NAMES: Record<string, string> = { gemini: "Gemini", firecrawl: "Firecrawl" };
+const PROVIDER_NAMES: Record<string, string> = {
+  openai: "OpenAI",
+  gemini: "Gemini",
+  firecrawl: "Firecrawl",
+};
 const providerName = (provider: string) => PROVIDER_NAMES[provider] ?? provider;
+
+/** Points the default chat model at the provider that was just turned on. */
+async function switchToProviderModel(
+  provider: ApiProvider,
+  loadKey: () => Promise<string>
+): Promise<string | null> {
+  if (provider === "firecrawl") return null;
+  try {
+    await syncDefaultModel(await loadKey());
+    return null;
+  } catch (error) {
+    console.warn("[provider-keys] default model not updated", error);
+    return "The key is on, but the default model couldn't be updated. Choose one below.";
+  }
+}
 
 export async function updateProviderKeyAction(
   provider: ApiProvider,
@@ -44,8 +65,8 @@ export async function updateProviderKeyAction(
       success: false,
       error:
         error instanceof Error
-          ? `${provider} key validation failed: ${error.message}`
-          : `${provider} key validation failed`,
+          ? `${providerName(provider)} key validation failed: ${error.message}`
+          : `${providerName(provider)} key validation failed`,
     };
   }
 
@@ -79,8 +100,10 @@ export async function updateProviderKeyAction(
     return { success: false, error: error.message };
   }
 
+  const modelError = await switchToProviderModel(provider, async () => apiKey.trim());
   notifyAdmins({ title: `${providerName(provider)} key replaced`, actor });
   revalidatePath("/admin/ai");
+  if (modelError) return { success: false, error: modelError };
   return { success: true, data: undefined };
 }
 
@@ -163,12 +186,14 @@ export async function setProviderKeyActiveAction(
     return { success: false, error: error.message };
   }
 
+  const modelError = active ? await switchToProviderModel(provider, () => resolveApiKey("ai")) : null;
   notifyAdmins({
     title: `${providerName(provider)} key turned ${active ? "on" : "off"}`,
     details: active ? [] : [["Effect", "Features that use this key stop for every project."]],
     actor,
   });
   revalidatePath("/admin/ai");
+  if (modelError) return { success: false, error: modelError };
   return { success: true, data: undefined };
 }
 

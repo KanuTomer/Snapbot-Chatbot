@@ -2419,7 +2419,7 @@ export type Database = {
       }
     }
     Enums: {
-      api_provider: "gemini" | "firecrawl"
+      api_provider: "gemini" | "firecrawl" | "openai"
       faq_generation_status: "pending" | "generating" | "completed" | "failed"
       faq_set_status: "draft" | "published"
       import_job_status: "pending" | "processing" | "completed" | "failed"
@@ -2551,7 +2551,7 @@ export type CompositeTypes<
 export const Constants = {
   public: {
     Enums: {
-      api_provider: ["gemini", "firecrawl"],
+      api_provider: ["gemini", "firecrawl", "openai"],
       faq_generation_status: ["pending", "generating", "completed", "failed"],
       faq_set_status: ["draft", "published"],
       import_job_status: ["pending", "processing", "completed", "failed"],

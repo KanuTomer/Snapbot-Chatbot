@@ -75,7 +75,7 @@ export default async function FaqsPage({ params }: FaqsPageProps) {
                 Generate FAQs
               </CardTitle>
               <CardDescription>
-                Use Gemini to generate up to 50 FAQs from your imported website
+                Use AI to generate up to 50 FAQs from your imported website
                 content. Review and edit before publishing.
               </CardDescription>
             </CardHeader>

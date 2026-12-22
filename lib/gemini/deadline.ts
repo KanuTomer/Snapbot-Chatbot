@@ -4,7 +4,7 @@ export class ProviderTimeoutError extends Error {
   readonly timeoutMs: number;
 
   constructor(stage: string, timeoutMs: number) {
-    super(`Gemini ${stage} request timed out after ${timeoutMs} ms`);
+    super(`AI ${stage} request timed out after ${timeoutMs} ms`);
     this.name = "ProviderTimeoutError";
     this.stage = stage;
     this.timeoutMs = timeoutMs;

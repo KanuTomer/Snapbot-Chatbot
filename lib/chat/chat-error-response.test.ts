@@ -12,10 +12,10 @@ describe("chatPreparationErrorBody", () => {
     expect(chatErrorHeaders("req-2", 30)).toEqual({ "X-Request-Id": "req-2", "Retry-After": "30" });
   });
 
-  it("points a missing provider key at Admin → Provider Keys", () => {
+  it("points a missing provider key at Admin → AI and keys", () => {
     const body = chatPreparationErrorBody("provider_unavailable", "req-3");
     expect(body.error).toBe("chat_unavailable");
-    expect(body.message).toMatch(/Provider Keys/);
+    expect(body.message).toMatch(/AI and keys/);
   });
 
   it("explains maintenance and has a fallback for unknown reasons", () => {

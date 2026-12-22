@@ -334,7 +334,7 @@ function FaqEditorState({ orgId, faqSet, initialFaqs }: FaqEditorProps) {
       <Card>
         <CardContent className="flex flex-col items-center justify-center py-16 text-center">
           <div className="mb-4 size-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-          <p className="font-medium">Generating FAQs with Gemini...</p>
+          <p className="font-medium">Generating FAQs...</p>
           <p className="mt-1 text-sm text-muted-foreground">
             This may take a minute. The page will update automatically.
           </p>

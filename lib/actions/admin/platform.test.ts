@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   from: vi.fn(),
   validateProviderKey: vi.fn(),
+  syncDefaultModel: vi.fn(),
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -17,6 +18,11 @@ vi.mock("@/lib/providers/validate-key", () => ({
   providerValidationErrorCode: () => "invalid_credentials",
 }));
 
+vi.mock("@/lib/providers/resolver", () => ({ resolveApiKey: vi.fn() }));
+vi.mock("@/lib/providers/sync-default-model", () => ({
+  syncDefaultModel: mocks.syncDefaultModel,
+}));
+
 import { updateProviderKeyAction } from "./platform";
 
 describe("updateProviderKeyAction", () => {
@@ -24,6 +30,7 @@ describe("updateProviderKeyAction", () => {
     vi.restoreAllMocks();
     mocks.from.mockReset();
     mocks.validateProviderKey.mockReset();
+    mocks.syncDefaultModel.mockReset();
   });
 
   it("leaves the stored key untouched when the new key fails validation", async () => {
@@ -48,5 +55,16 @@ describe("updateProviderKeyAction", () => {
       expect.objectContaining({ encrypted_key: "enc:good-key", active: true }),
       { onConflict: "provider" }
     );
+  });
+
+  it("points the default model at the new AI provider, but not for Firecrawl", async () => {
+    mocks.from.mockReturnValue({ upsert: vi.fn().mockResolvedValue({ error: null }) });
+
+    await updateProviderKeyAction("openai", " sk-good ");
+    expect(mocks.syncDefaultModel).toHaveBeenCalledWith("sk-good");
+
+    mocks.syncDefaultModel.mockClear();
+    await updateProviderKeyAction("firecrawl", "fc-good");
+    expect(mocks.syncDefaultModel).not.toHaveBeenCalled();
   });
 });

@@ -54,7 +54,7 @@ export async function indexImportedPage(pageId: string): Promise<number> {
   }
 
   const pageData = page as unknown as PageToIndex;
-  const geminiKey = await resolveApiKey("gemini");
+  const geminiKey = await resolveApiKey("ai");
   const chunkCount = await indexPageRecord(pageData, geminiKey, supabase);
 
   return chunkCount;
@@ -140,7 +140,7 @@ export async function indexOrganizationContent(
     return { pagesIndexed: 0, chunksIndexed: 0 };
   }
 
-  const geminiKey = await resolveApiKey("gemini");
+  const geminiKey = await resolveApiKey("ai");
 
   let chunksIndexed = 0;
   for (const page of pages) {

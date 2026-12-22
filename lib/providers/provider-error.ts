@@ -46,6 +46,9 @@ export function classifyProviderFailure(error: unknown): ProviderError | null {
   ) {
     return new ProviderError("firecrawl", "key_resolution", error);
   }
+  if (message.includes("openai")) {
+    return new ProviderError("openai", "key_resolution", error);
+  }
   if (
     message.includes("gemini") ||
     message.includes("api key") ||

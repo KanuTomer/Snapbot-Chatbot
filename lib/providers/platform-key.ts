@@ -3,7 +3,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 
 import { localGeminiCredential } from "./local-dev";
 
-export async function getPlatformGeminiKey(): Promise<string | null> {
+/** The active AI key: Gemini or OpenAI, never both. */
+export async function getPlatformAiKey(): Promise<string | null> {
   const local = localGeminiCredential();
   if (local) return local;
 
@@ -12,8 +13,9 @@ export async function getPlatformGeminiKey(): Promise<string | null> {
   const { data } = await admin
     .from("provider_configs")
     .select("encrypted_key")
-    .eq("provider", "gemini")
+    .in("provider", ["gemini", "openai"])
     .eq("active", true)
+    .limit(1)
     .maybeSingle();
 
   if (data?.encrypted_key) {

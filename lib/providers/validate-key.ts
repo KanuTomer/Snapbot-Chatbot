@@ -1,3 +1,5 @@
+import { isOpenAICredential } from "@/lib/openai/client";
+import { listOpenAIModels, pickDefaultOpenAIModel } from "@/lib/openai/list-models";
 import { embedText } from "@/lib/gemini/embeddings";
 import {
   chatThinkingConfig,
@@ -10,6 +12,8 @@ import type { ApiProvider } from "@/types";
 type ValidationDeps = {
   validateGeminiEmbedding: (key: string) => Promise<unknown>;
   validateGeminiChat: (key: string) => Promise<unknown>;
+  validateOpenAIEmbedding: (key: string) => Promise<unknown>;
+  validateOpenAIChat: (key: string) => Promise<unknown>;
   validateFirecrawl: (key: string) => Promise<unknown>;
 };
 
@@ -24,6 +28,17 @@ const defaultDeps: ValidationDeps = {
       config: { thinkingConfig: chatThinkingConfig(FALLBACK_MODEL) },
     });
     if (!result.text?.trim()) throw new Error("Empty Gemini response");
+  },
+  validateOpenAIEmbedding: (key) =>
+    embedText("SnapBot credential validation", "query", key),
+  async validateOpenAIChat(key) {
+    const model = pickDefaultOpenAIModel(await listOpenAIModels(key));
+    if (!model) throw new Error("This key has no chat models available");
+    const result = await createGenAIClient(key).models.generateContent({
+      model,
+      contents: "Reply with exactly the word OK. This is a credential validation request.",
+    });
+    if (!result.text?.trim()) throw new Error("Empty OpenAI response");
   },
   async validateFirecrawl(key) {
     const response = await fetch(
@@ -44,7 +59,18 @@ export async function validateProviderKey(
   const key = apiKey.trim();
   if (!key) throw new Error("API key is required");
 
+  if (provider === "openai") {
+    if (!isOpenAICredential(key)) {
+      throw new Error("OpenAI keys start with sk-");
+    }
+    await Promise.all([deps.validateOpenAIEmbedding(key), deps.validateOpenAIChat(key)]);
+    return;
+  }
+
   if (provider === "gemini") {
+    if (isOpenAICredential(key)) {
+      throw new Error("This is an OpenAI key. Add it under OpenAI instead");
+    }
     if (key.startsWith("{") && !isVertexCredential(key)) {
       throw new Error("Not a valid Vertex AI service-account JSON");
     }

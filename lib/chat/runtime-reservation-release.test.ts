@@ -80,7 +80,7 @@ describe("reservation release when the runtime can't be built", () => {
     );
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
 
-    await expect(prepare()).rejects.toThrow("A validated Gemini API key is not configured");
+    await expect(prepare()).rejects.toThrow("A validated AI provider API key is not configured");
     consoleError.mockRestore();
   });
 

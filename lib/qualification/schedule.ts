@@ -28,7 +28,7 @@ export async function runQualificationAnalysis(
 ): Promise<void> {
   if (!isAiQualificationEnabled()) return;
 
-  const geminiKey = await resolveApiKey("gemini");
+  const geminiKey = await resolveApiKey("ai");
   const recentTurns = await getRecentQualificationTurns(
     input.orgId,
     input.history?.visitorId,

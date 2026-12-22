@@ -17,14 +17,15 @@ import {
 } from "@/lib/ai-usage/record";
 import { isAbortError } from "@/lib/gemini/deadline";
 import { chatThinkingConfig, createGenAIClient } from "@/lib/gemini/genai-client";
+import { aiProviderForKey } from "@/lib/openai/client";
 import { wrapProviderError } from "@/lib/providers/provider-error";
-import type { ChatModelId, RetrievalResult } from "@/types";
+import type { RetrievalResult } from "@/types";
 import {
-  GEMINI_KEY_REQUIRED,
+  AI_KEY_REQUIRED,
   requireProvidedApiKey,
 } from "@/lib/providers/require-api-key";
 
-const DEFAULT_GEMINI_MODEL: ChatModelId = "gemini-3.1-flash-lite";
+const DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite";
 
 function buildContextFromChunks(chunks: RetrievalResult[]): string {
   return chunks
@@ -189,7 +190,7 @@ export async function* streamChatAnswer(
   let lastChunk: GenerateContentResponse | undefined;
   try {
     const ai = createGenAIClient(
-      requireProvidedApiKey(apiKey, GEMINI_KEY_REQUIRED)
+      requireProvidedApiKey(apiKey, AI_KEY_REQUIRED)
     );
 
     const prompt = buildStreamPrompt(
@@ -316,7 +317,7 @@ export async function* streamChatAnswer(
   } catch (error) {
     // A client disconnect is not a provider failure; don't alert on it.
     if (signal?.aborted && isAbortError(error)) throw error;
-    throw wrapProviderError("gemini", "chat_stream", error);
+    throw wrapProviderError(aiProviderForKey(apiKey), "chat_stream", error);
   } finally {
     // Tokens are billed once the model has started answering, even if the
     // stream is cut short.

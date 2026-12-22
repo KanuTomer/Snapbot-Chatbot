@@ -5,21 +5,11 @@ import { WIDGET_THEME_IDS } from "@/lib/widget/themes";
 import { normalizeApprovedWidgetOrigin } from "@/lib/widget/approved-origins";
 import { isWidgetOpenAnimation } from "@/lib/widget/constants";
 
-export const CHAT_MODEL_IDS = [
-  "gemini-3.1-flash-lite",
-  "gemini-3.5-flash-lite",
-  "gemini-3.6-flash",
-  "gemini-2.5-flash",
-  "gemini-2.5-flash-lite",
-] as const;
-
 export const widgetThemeSchema = z.enum(WIDGET_THEME_IDS);
 
 export const widgetIconPresetSchema = z
   .string()
   .refine(isWidgetIconPreset, "Invalid icon preset");
-
-export const chatModelSchema = z.enum(CHAT_MODEL_IDS);
 
 const hexColorSchema = z
   .string()
