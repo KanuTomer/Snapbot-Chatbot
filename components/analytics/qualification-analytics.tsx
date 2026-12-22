@@ -85,7 +85,7 @@ function ChatHeatmapTable({ cells }: { cells: ChatHeatmapCell[] }) {
       <CardHeader>
         <CardTitle>Chat activity heatmap</CardTitle>
         <CardDescription>
-          Message density by weekday and hour (UTC)
+          Message density by weekday and hour (IST)
         </CardDescription>
       </CardHeader>
       <CardContent className="overflow-x-auto">

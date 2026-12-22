@@ -4,7 +4,6 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Sparkles } from "lucide-react";
 
-import { useUsageLimitModal } from "@/components/billing/use-usage-limit-modal";
 import { Button } from "@/components/ui/button";
 
 type GenerateFaqsButtonProps = {
@@ -16,10 +15,9 @@ type GenerateFaqsButtonProps = {
 export function GenerateFaqsButton({
   orgId,
   importJobId,
-  label = "Generate 50 FAQs",
+  label = "Generate FAQs",
 }: GenerateFaqsButtonProps) {
   const router = useRouter();
-  const { modal, handleApiResponse } = useUsageLimitModal();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -36,9 +34,6 @@ export function GenerateFaqsButton({
         }
       );
 
-      if (await handleApiResponse(response)) {
-        return;
-      }
 
       const data = await response.json();
 
@@ -57,7 +52,6 @@ export function GenerateFaqsButton({
 
   return (
     <>
-      {modal}
       <div className="space-y-2">
         {error && <p className="text-sm text-destructive">{error}</p>}
         <Button type="button" onClick={handleGenerate} disabled={pending}>

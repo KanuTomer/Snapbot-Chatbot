@@ -57,7 +57,7 @@ export default async function ConversationDetailPage({
         description={detail.visitor.anonymousCookie}
         backHref={`/organizations/${orgId}/conversations`}
         breadcrumbs={[
-          { label: "Organizations", href: "/organizations" },
+          { label: "Projects", href: "/organizations" },
           { label: organization.name, href: `/organizations/${orgId}` },
           { label: "Conversations", href: `/organizations/${orgId}/conversations` },
           { label: "Visitor detail" },

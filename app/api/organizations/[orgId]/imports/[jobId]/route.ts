@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { getAuthenticatedUser, verifyOrgMembership } from "@/lib/api/auth";
+import { getAuthenticatedUser, getOrgAccess } from "@/lib/api/auth";
 import { handleImportJob } from "@/lib/api/handlers/import-job";
 
 type RouteContext = {
@@ -14,7 +14,7 @@ export async function GET(_request: Request, context: RouteContext) {
   }
 
   const { orgId, jobId } = await context.params;
-  const membership = await verifyOrgMembership(orgId, user.id);
+  const membership = await getOrgAccess(orgId);
   if (!membership) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }

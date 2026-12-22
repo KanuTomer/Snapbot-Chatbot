@@ -2,7 +2,8 @@ import {
   widgetCorsPreflightResponse,
   widgetCorsResponse,
 } from "@/lib/api/cors";
-import { getClientIp } from "@/lib/api/programmatic-auth";
+import { isOrgAnalyticsEnabled } from "@/lib/analytics/org-switch";
+import { getClientIp } from "@/lib/api/client-ip";
 import { authorizeWidgetRequest } from "@/lib/api/widget-auth";
 import { resolveWidgetCorsOrigins } from "@/lib/api/widget-cors-policy";
 import {
@@ -65,7 +66,8 @@ export async function POST(request: Request) {
 
     let ip: string | null = null;
     let geo = null;
-    if (isWidgetGeoIpEnabled()) {
+    // The session itself is needed for chat; only the geo lookup is analytics.
+    if (isWidgetGeoIpEnabled() && (await isOrgAnalyticsEnabled(orgId))) {
       const rawIp = getClientIp(request);
       const clientIp = rawIp === "unknown" ? null : rawIp;
       const resolved = await resolveVisitorGeo(clientIp);

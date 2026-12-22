@@ -1,6 +1,6 @@
 import { createHmac, hkdfSync } from "node:crypto";
 
-import { getClientIp } from "@/lib/api/programmatic-auth";
+import { getClientIp } from "@/lib/api/client-ip";
 
 function identityKey(): Buffer {
   const secret = process.env.ENCRYPTION_SECRET;

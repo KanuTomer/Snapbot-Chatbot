@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 
-import { orgKnowledgeHref } from "@/lib/knowledge/org-knowledge-href";
 import { getOrganizationById } from "@/lib/actions/organization";
+import { OrgKnowledgeView } from "@/components/knowledge/org-knowledge-view";
+import { FadeIn } from "@/components/motion/fade-in";
 
 type OrgKnowledgePageProps = {
   params: Promise<{ orgId: string }>;
@@ -16,19 +17,24 @@ export async function generateMetadata({
   const organization = await getOrganizationById(orgId);
 
   return {
-    title: organization
-      ? `Knowledge Base — ${organization.name}`
-      : "Knowledge Base",
+    title: organization ? `Pages — ${organization.name}` : "Pages",
     description: "Search and manage imported website pages",
   };
 }
 
+/** Knowledge → Pages: this project's imported pages, inside the project layout. */
 export default async function OrgKnowledgePage({
   params,
   searchParams,
 }: OrgKnowledgePageProps) {
   const { orgId } = await params;
   const { query } = await searchParams;
+  const organization = await getOrganizationById(orgId);
+  if (!organization) notFound();
 
-  redirect(orgKnowledgeHref(orgId, query));
+  return (
+    <FadeIn className="space-y-6">
+      <OrgKnowledgeView organization={organization} query={query} />
+    </FadeIn>
+  );
 }

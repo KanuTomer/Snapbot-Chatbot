@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { getAuthenticatedUser, verifyOrgMembership } from "@/lib/api/auth";
+import { getAuthenticatedUser, getOrgAccess } from "@/lib/api/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 type RouteContext = {
@@ -21,7 +21,7 @@ export async function POST(request: Request, context: RouteContext) {
   }
 
   const { orgId } = await context.params;
-  const membership = await verifyOrgMembership(orgId, user.id);
+  const membership = await getOrgAccess(orgId);
   if (!membership || !["owner", "admin"].includes(membership.role)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
@@ -86,17 +86,22 @@ export async function POST(request: Request, context: RouteContext) {
     updated_at: new Date().toISOString(),
   };
 
-  if (existing) {
-    await supabase
-      .from("widget_settings")
-      .update(updatePayload)
-      .eq("organization_id", orgId);
-  } else {
-    await supabase.from("widget_settings").insert({
-      organization_id: orgId,
-      ...updatePayload,
-    });
-  }
+  // The page keeps the new `updated_at` so its next save isn't seen as stale.
+  const { data: saved } = existing
+    ? await supabase
+        .from("widget_settings")
+        .update(updatePayload)
+        .eq("organization_id", orgId)
+        .select("updated_at")
+        .maybeSingle()
+    : await supabase
+        .from("widget_settings")
+        .insert({
+          organization_id: orgId,
+          ...updatePayload,
+        })
+        .select("updated_at")
+        .maybeSingle();
 
-  return NextResponse.json({ iconUrl: publicUrl });
+  return NextResponse.json({ iconUrl: publicUrl, updatedAt: saved?.updated_at ?? null });
 }

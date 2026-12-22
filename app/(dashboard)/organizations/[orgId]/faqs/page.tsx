@@ -54,7 +54,7 @@ export default async function FaqsPage({ params }: FaqsPageProps) {
         description={`Generate and edit FAQs for ${organization.name}`}
         backHref={`/organizations/${orgId}`}
         breadcrumbs={[
-          { label: "Organizations", href: "/organizations" },
+          { label: "Projects", href: "/organizations" },
           { label: organization.name, href: `/organizations/${orgId}` },
           { label: "FAQs" },
         ]}
@@ -67,7 +67,7 @@ export default async function FaqsPage({ params }: FaqsPageProps) {
           </Section>
         </div>
 
-        <div className="lg:sticky lg:top-20 lg:self-start">
+        <div className="lg:sticky lg:top-6 lg:self-start">
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-sm">
@@ -75,7 +75,7 @@ export default async function FaqsPage({ params }: FaqsPageProps) {
                 Generate FAQs
               </CardTitle>
               <CardDescription>
-                Use Gemini Flash to generate 50 FAQs from your imported website
+                Use Gemini to generate up to 50 FAQs from your imported website
                 content. Review and edit before publishing.
               </CardDescription>
             </CardHeader>

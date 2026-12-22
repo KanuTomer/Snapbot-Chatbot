@@ -1,13 +1,11 @@
 import { after, NextResponse } from "next/server";
 
-import { getAuthenticatedUser, verifyOrgMembership } from "@/lib/api/auth";
+import { getAuthenticatedUser, getOrgAccess } from "@/lib/api/auth";
 import {
-  assertUsageAllowed,
-  isUsageLimitError,
-  recordUsageAndCredits,
-  usageLimitResponse,
-} from "@/lib/billing/enforcement";
-import { getBillingUserForOrg } from "@/lib/billing/usage";
+  assertNotInMaintenance,
+  isMaintenanceError,
+  maintenanceResponse,
+} from "@/lib/system/maintenance";
 import { countPagesToIndex } from "@/lib/rag/count-pages";
 import {
   indexImportedPage,
@@ -26,7 +24,7 @@ export async function POST(request: Request, context: RouteContext) {
   }
 
   const { orgId } = await context.params;
-  const membership = await verifyOrgMembership(orgId, user.id);
+  const membership = await getOrgAccess(orgId);
   if (!membership) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
@@ -59,20 +57,12 @@ export async function POST(request: Request, context: RouteContext) {
       );
     }
 
-    const billingUserId = await getBillingUserForOrg(orgId);
-    await assertUsageAllowed(billingUserId, "index_pages", {
-      orgId,
-      pageCount,
-    });
+    await assertNotInMaintenance();
 
     if (parsed.data.importedPageId) {
       const pageId = parsed.data.importedPageId;
       after(async () => {
         await indexImportedPage(pageId);
-        await recordUsageAndCredits(billingUserId, "index_pages", {
-          orgId,
-          pageCount: 1,
-        });
       });
 
       return NextResponse.json({
@@ -85,10 +75,6 @@ export async function POST(request: Request, context: RouteContext) {
     const importJobId = parsed.data.importJobId;
     after(async () => {
       await indexOrganizationContent(orgId, importJobId);
-      await recordUsageAndCredits(billingUserId, "index_pages", {
-        orgId,
-        pageCount,
-      });
     });
 
     return NextResponse.json({
@@ -97,8 +83,8 @@ export async function POST(request: Request, context: RouteContext) {
       importJobId: importJobId ?? null,
     });
   } catch (error) {
-    if (isUsageLimitError(error)) {
-      return usageLimitResponse(error);
+    if (isMaintenanceError(error)) {
+      return maintenanceResponse(error);
     }
     const message =
       error instanceof Error ? error.message : "Indexing failed";

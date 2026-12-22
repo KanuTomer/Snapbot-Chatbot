@@ -65,9 +65,9 @@ export default async function ImportsPage({ params }: ImportsPageProps) {
         description={`Crawl a website or upload a document for ${organization.name}`}
         backHref={`/organizations/${orgId}`}
         breadcrumbs={[
-          { label: "Organizations", href: "/organizations" },
+          { label: "Projects", href: "/organizations" },
           { label: organization.name, href: `/organizations/${orgId}` },
-          { label: "Imports" },
+          { label: "Sources" },
         ]}
       />
 
@@ -91,7 +91,7 @@ export default async function ImportsPage({ params }: ImportsPageProps) {
           </Section>
         </div>
 
-        <div className="lg:sticky lg:top-20 lg:self-start">
+        <div className="lg:sticky lg:top-6 lg:self-start">
           <Card>
             <CardHeader>
               <CardTitle className="text-sm">New import</CardTitle>

@@ -2,9 +2,7 @@ import {
   buildContentFromPages,
   generateFaqsFromContent,
 } from "@/lib/gemini/client";
-import { resolveChatModelForBillingUser } from "@/lib/system/resolve-chat-model";
-import { recordUsageAndCredits } from "@/lib/billing/enforcement";
-import { getBillingUserForOrg } from "@/lib/billing/usage";
+import { getOrgChatModel } from "@/lib/widget/config";
 import { resolveApiKey } from "@/lib/providers/resolver";
 import { isProviderError } from "@/lib/providers/provider-error";
 import { reportProviderErrorAwait } from "@/lib/providers/report-provider-error";
@@ -62,14 +60,14 @@ export async function processFaqGeneration(faqSetId: string): Promise<void> {
     }
 
     const content = buildContentFromPages(pages);
-    const billingUserId = await getBillingUserForOrg(faqSet.organization_id);
-    const geminiKey = await resolveApiKey(billingUserId, "gemini");
-    const chatModel = await resolveChatModelForBillingUser(billingUserId);
+    const geminiKey = await resolveApiKey("gemini");
+    const chatModel = await getOrgChatModel(faqSet.organization_id);
     const generatedFaqs = await generateFaqsFromContent(
       content,
       FAQ_COUNT,
       geminiKey,
-      chatModel
+      chatModel,
+      { orgId: faqSet.organization_id, kind: "faq" }
     );
 
     const faqRecords = generatedFaqs.map((faq, index) => ({
@@ -93,20 +91,12 @@ export async function processFaqGeneration(faqSetId: string): Promise<void> {
         faq_count: faqRecords.length,
       })
       .eq("id", faqSetId);
-
-    await recordUsageAndCredits(billingUserId, "generate_faq", {
-      orgId: faqSet.organization_id,
-    });
   } catch (error) {
     if (isProviderError(error)) {
-      const billingUserId = await getBillingUserForOrg(faqSet.organization_id).catch(
-        () => null
-      );
       await reportProviderErrorAwait({
         provider: error.provider,
         operation: error.operation,
         error,
-        userId: billingUserId,
         orgId: faqSet.organization_id,
       });
     }

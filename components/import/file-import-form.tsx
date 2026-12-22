@@ -4,7 +4,6 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { FileText, Upload } from "lucide-react";
 
-import { useUsageLimitModal } from "@/components/billing/use-usage-limit-modal";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -17,7 +16,6 @@ const ACCEPTED_EXTENSIONS = ".pdf,.docx,.txt";
 
 export function FileImportForm({ orgId }: FileImportFormProps) {
   const router = useRouter();
-  const { modal, handleApiResponse } = useUsageLimitModal();
   const inputRef = useRef<HTMLInputElement>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -46,9 +44,6 @@ export function FileImportForm({ orgId }: FileImportFormProps) {
         { method: "POST", body }
       );
 
-      if (await handleApiResponse(response)) {
-        return;
-      }
 
       const data = await response.json();
 
@@ -74,7 +69,6 @@ export function FileImportForm({ orgId }: FileImportFormProps) {
 
   return (
     <>
-      {modal}
       <form onSubmit={handleSubmit} className="space-y-4">
         {error && (
           <Alert variant="destructive">

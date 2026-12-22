@@ -1,6 +1,12 @@
 {
-  "name": "shunyity-chatbot",
-  "version": "1.0.0",
+  "name": "snapbot",
+  "version": "2.0.0",
+  "description": "Self-hosted website chatbot that answers from your own content, built with Next.js, Supabase and Gemini",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/KanuTomer/Snapbot-Chatbot.git"
+  },
   "private": true,
   "engines": {
     "node": "22.x"
@@ -12,6 +18,7 @@
     "lint": "eslint",
     "test": "vitest run",
     "test:watch": "vitest",
+    "eval:chat": "vitest run --config vitest.eval.config.ts",
     "typecheck": "tsc --noEmit",
     "supabase:start": "supabase start",
     "supabase:stop": "supabase stop",
@@ -19,12 +26,11 @@
     "supabase:push:dry": "supabase db push --dry-run",
     "supabase:push": "supabase db push",
     "supabase:types": "supabase gen types typescript --linked --schema public > types/database.ts",
-    "cron:chat": "node scripts/manage-chat-postprocess-cron.mjs",
-    "verify:secure-chat": "node scripts/verify-secure-chat-integration.mjs"
+    "cron:chat": "node scripts/manage-chat-postprocess-cron.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.5.0",
-    "@google/generative-ai": "^0.24.1",
+    "@google/genai": "^2.31.0",
     "@hookform/resolvers": "^5.4.0",
     "@supabase/ssr": "^0.12.0",
     "@supabase/supabase-js": "^2.108.0",
@@ -34,10 +40,9 @@
     "libphonenumber-js": "^1.13.10",
     "lucide-react": "^1.17.0",
     "mammoth": "^1.12.0",
-    "next": "16.3.0",
+    "next": "16.4.6",
     "next-themes": "^0.4.6",
     "pdf-parse": "^2.4.5",
-    "razorpay": "^2.9.6",
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "react-hook-form": "^7.78.0",
@@ -53,7 +58,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.3.0",
+    "eslint-config-next": "16.4.6",
     "shadcn": "4.11.0",
     "supabase": "^2.114.0",
     "tailwindcss": "^4",

@@ -29,11 +29,11 @@ vi.mock("@/lib/chat/answer", () => ({
 vi.mock("@/lib/chat/runtime-context", () => ({
   ChatPreparationError: class ChatPreparationError extends Error {
     constructor(
-      message: string,
+      public readonly code: string,
       public readonly status: number,
       public readonly retryAfterSeconds?: number
     ) {
-      super(message);
+      super(code);
     }
   },
   prepareWidgetChat: mocks.prepareWidgetChat,
@@ -60,7 +60,6 @@ import { POST as postWidgetChat } from "@/app/api/widget/chat/route";
 import { POST as postWidgetChatStream } from "@/app/api/widget/chat/stream/route";
 
 const runtime = {
-  billingUserId: "user-1",
   chatModel: "gemini-3.5-flash-lite",
   geminiApiKey: "server-only-key",
   knowledgeRevision: 1,
@@ -151,6 +150,19 @@ describe("public widget chat response boundaries", () => {
     );
     expect(rejected.headers.has("Access-Control-Allow-Origin")).toBe(false);
     expect(allowed.headers.get("Vary")).toBe("Origin");
+  });
+
+  it("keeps maintenance and provider problems generic", async () => {
+    const { ChatPreparationError } = await import("@/lib/chat/runtime-context");
+    mocks.prepareWidgetChat.mockRejectedValue(new ChatPreparationError("maintenance", 503));
+
+    for (const response of [
+      await postWidgetChat(request("/api/widget/chat")),
+      await postWidgetChatStream(request("/api/widget/chat/stream")),
+    ]) {
+      expect(response.status).toBe(503);
+      expect(await response.json()).toEqual({ error: "Chat is temporarily unavailable." });
+    }
   });
 
   it("redacts unexpected preparation errors from the JSON response", async () => {

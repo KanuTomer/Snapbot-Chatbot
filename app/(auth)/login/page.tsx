@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 };
 
 type LoginPageProps = {
-  searchParams: Promise<{ redirectTo?: string; registered?: string; trial_warning?: string }>;
+  searchParams: Promise<{ redirectTo?: string }>;
 };
 
 export default async function LoginPage({ searchParams }: LoginPageProps) {
@@ -17,11 +17,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
 
   return (
     <ClientOnly>
-      <LoginForm
-        redirectTo={params.redirectTo}
-        registered={params.registered === "true"}
-        trialWarning={params.trial_warning === "1"}
-      />
+      <LoginForm redirectTo={params.redirectTo} />
     </ClientOnly>
   );
 }

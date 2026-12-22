@@ -10,10 +10,83 @@ export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "14.15"
+    PostgrestVersion: "14.18"
   }
   public: {
     Tables: {
+      ai_model_prices: {
+        Row: {
+          input_usd_per_million: number
+          model: string
+          output_usd_per_million: number
+          source: string | null
+          updated_at: string
+        }
+        Insert: {
+          input_usd_per_million: number
+          model: string
+          output_usd_per_million?: number
+          source?: string | null
+          updated_at?: string
+        }
+        Update: {
+          input_usd_per_million?: number
+          model?: string
+          output_usd_per_million?: number
+          source?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      ai_usage_events: {
+        Row: {
+          cost_usd: number | null
+          created_at: string
+          id: number
+          input_tokens: number
+          kind: string
+          model: string
+          organization_id: string
+          output_tokens: number
+          source: string
+          thinking_tokens: number
+          tokens_estimated: boolean
+        }
+        Insert: {
+          source?: string
+          cost_usd?: number | null
+          created_at?: string
+          id?: never
+          input_tokens?: number
+          kind: string
+          model: string
+          organization_id: string
+          output_tokens?: number
+          thinking_tokens?: number
+          tokens_estimated?: boolean
+        }
+        Update: {
+          cost_usd?: number | null
+          created_at?: string
+          id?: never
+          input_tokens?: number
+          kind?: string
+          model?: string
+          organization_id?: string
+          output_tokens?: number
+          thinking_tokens?: number
+          tokens_estimated?: boolean
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_usage_events_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       analytics_daily_rollups: {
         Row: {
           created_at: string
@@ -267,7 +340,6 @@ export type Database = {
       }
       chat_request_reservations: {
         Row: {
-          billing_user_id: string
           completed_at: string | null
           created_at: string
           credit_cost: number
@@ -281,14 +353,12 @@ export type Database = {
           request_id: string
           session_id: string | null
           status: string
-          subscription_id: string
           surface: string
           updated_at: string
           visitor_id: string | null
           widget_key_version: number | null
         }
         Insert: {
-          billing_user_id: string
           completed_at?: string | null
           created_at?: string
           credit_cost?: number
@@ -302,14 +372,12 @@ export type Database = {
           request_id: string
           session_id?: string | null
           status?: string
-          subscription_id: string
           surface: string
           updated_at?: string
           visitor_id?: string | null
           widget_key_version?: number | null
         }
         Update: {
-          billing_user_id?: string
           completed_at?: string | null
           created_at?: string
           credit_cost?: number
@@ -323,20 +391,12 @@ export type Database = {
           request_id?: string
           session_id?: string | null
           status?: string
-          subscription_id?: string
           surface?: string
           updated_at?: string
           visitor_id?: string | null
           widget_key_version?: number | null
         }
         Relationships: [
-          {
-            foreignKeyName: "chat_request_reservations_billing_user_id_fkey"
-            columns: ["billing_user_id"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
           {
             foreignKeyName: "chat_request_reservations_dashboard_session_id_fkey"
             columns: ["dashboard_session_id"]
@@ -356,13 +416,6 @@ export type Database = {
             columns: ["session_id"]
             isOneToOne: false
             referencedRelation: "widget_sessions"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "chat_request_reservations_subscription_id_fkey"
-            columns: ["subscription_id"]
-            isOneToOne: false
-            referencedRelation: "subscriptions"
             referencedColumns: ["id"]
           },
           {
@@ -538,48 +591,6 @@ export type Database = {
           },
         ]
       }
-      chat_usage_events: {
-        Row: {
-          created_at: string
-          credit_cost: number
-          organization_id: string
-          period: string
-          request_id: string
-          user_id: string
-        }
-        Insert: {
-          created_at?: string
-          credit_cost?: number
-          organization_id: string
-          period: string
-          request_id: string
-          user_id: string
-        }
-        Update: {
-          created_at?: string
-          credit_cost?: number
-          organization_id?: string
-          period?: string
-          request_id?: string
-          user_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "chat_usage_events_organization_id_fkey"
-            columns: ["organization_id"]
-            isOneToOne: false
-            referencedRelation: "organizations"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "chat_usage_events_user_id_fkey"
-            columns: ["user_id"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       chunk_retrieval_logs: {
         Row: {
           chunk_id: string
@@ -649,54 +660,6 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "chat_request_reservations"
             referencedColumns: ["request_id"]
-          },
-        ]
-      }
-      credit_transactions: {
-        Row: {
-          amount: number
-          balance_after: number
-          created_at: string
-          id: string
-          metadata: Json
-          organization_id: string | null
-          reason: string
-          user_id: string
-        }
-        Insert: {
-          amount: number
-          balance_after: number
-          created_at?: string
-          id?: string
-          metadata?: Json
-          organization_id?: string | null
-          reason: string
-          user_id: string
-        }
-        Update: {
-          amount?: number
-          balance_after?: number
-          created_at?: string
-          id?: string
-          metadata?: Json
-          organization_id?: string | null
-          reason?: string
-          user_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "credit_transactions_organization_id_fkey"
-            columns: ["organization_id"]
-            isOneToOne: false
-            referencedRelation: "organizations"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "credit_transactions_user_id_fkey"
-            columns: ["user_id"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
           },
         ]
       }
@@ -1046,57 +1009,6 @@ export type Database = {
           },
         ]
       }
-      invoices: {
-        Row: {
-          amount_inr: number
-          created_at: string
-          description: string | null
-          id: string
-          razorpay_invoice_id: string | null
-          razorpay_payment_id: string | null
-          status: Database["public"]["Enums"]["payment_status"]
-          subscription_id: string | null
-          user_id: string
-        }
-        Insert: {
-          amount_inr: number
-          created_at?: string
-          description?: string | null
-          id?: string
-          razorpay_invoice_id?: string | null
-          razorpay_payment_id?: string | null
-          status?: Database["public"]["Enums"]["payment_status"]
-          subscription_id?: string | null
-          user_id: string
-        }
-        Update: {
-          amount_inr?: number
-          created_at?: string
-          description?: string | null
-          id?: string
-          razorpay_invoice_id?: string | null
-          razorpay_payment_id?: string | null
-          status?: Database["public"]["Enums"]["payment_status"]
-          subscription_id?: string | null
-          user_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "invoices_subscription_id_fkey"
-            columns: ["subscription_id"]
-            isOneToOne: false
-            referencedRelation: "subscriptions"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "invoices_user_id_fkey"
-            columns: ["user_id"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       kb_insights_snapshots: {
         Row: {
           computed_at: string
@@ -1351,50 +1263,79 @@ export type Database = {
           },
         ]
       }
-      organization_invites: {
+      org_spend_clears: {
         Row: {
-          created_at: string
-          email: string
-          expires_at: string
+          cleared_at: string
+          cleared_by: string | null
           id: string
-          invited_by: string
           organization_id: string
-          role: Database["public"]["Enums"]["organization_role"]
-          status: Database["public"]["Enums"]["invite_status"]
-          token: string
         }
         Insert: {
-          created_at?: string
-          email: string
-          expires_at: string
+          cleared_at?: string
+          cleared_by?: string | null
           id?: string
-          invited_by: string
           organization_id: string
-          role?: Database["public"]["Enums"]["organization_role"]
-          status?: Database["public"]["Enums"]["invite_status"]
-          token: string
         }
         Update: {
-          created_at?: string
-          email?: string
-          expires_at?: string
+          cleared_at?: string
+          cleared_by?: string | null
           id?: string
-          invited_by?: string
           organization_id?: string
-          role?: Database["public"]["Enums"]["organization_role"]
-          status?: Database["public"]["Enums"]["invite_status"]
-          token?: string
+        }
+        Relationships: []
+      }
+      org_spend_settings: {
+        Row: {
+          cycle_day: number
+          cycle_mode: string
+          organization_id: string
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          cycle_day?: number
+          cycle_mode?: string
+          organization_id: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          cycle_day?: number
+          cycle_mode?: string
+          organization_id?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
+      org_spend_windows: {
+        Row: {
+          id: string
+          organization_id: string
+          paused_at: string | null
+          paused_by: string | null
+          started_at: string
+          started_by: string | null
+        }
+        Insert: {
+          id?: string
+          organization_id: string
+          paused_at?: string | null
+          paused_by?: string | null
+          started_at?: string
+          started_by?: string | null
+        }
+        Update: {
+          id?: string
+          organization_id?: string
+          paused_at?: string | null
+          paused_by?: string | null
+          started_at?: string
+          started_by?: string | null
         }
         Relationships: [
           {
-            foreignKeyName: "organization_invites_invited_by_fkey"
-            columns: ["invited_by"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "organization_invites_organization_id_fkey"
+            foreignKeyName: "org_spend_windows_organization_id_fkey"
             columns: ["organization_id"]
             isOneToOne: false
             referencedRelation: "organizations"
@@ -1402,47 +1343,83 @@ export type Database = {
           },
         ]
       }
-      organization_members: {
+      organization_assistant_settings: {
         Row: {
-          created_at: string
-          id: string
+          allowed_languages: string[] | null
+          assistant_instructions: string | null
+          business_description: string | null
+          contact_ask_after_turns: number | null
+          contact_ask_policy: string | null
+          contact_fields: string[] | null
+          contact_source: string | null
+          default_language: string | null
+          extra_contacts: Json | null
+          extra_intent_keywords: string[] | null
+          messages: Json
           organization_id: string
-          role: Database["public"]["Enums"]["organization_role"]
-          user_id: string
+          persona: string | null
+          primary_email: string | null
+          primary_phone: string | null
+          primary_whatsapp: string | null
+          product_terms: string[] | null
+          reply_length: string | null
+          updated_at: string
         }
         Insert: {
-          created_at?: string
-          id?: string
+          allowed_languages?: string[] | null
+          assistant_instructions?: string | null
+          business_description?: string | null
+          contact_ask_after_turns?: number | null
+          contact_ask_policy?: string | null
+          contact_fields?: string[] | null
+          contact_source?: string | null
+          default_language?: string | null
+          extra_contacts?: Json | null
+          extra_intent_keywords?: string[] | null
+          messages?: Json
           organization_id: string
-          role?: Database["public"]["Enums"]["organization_role"]
-          user_id: string
+          persona?: string | null
+          primary_email?: string | null
+          primary_phone?: string | null
+          primary_whatsapp?: string | null
+          product_terms?: string[] | null
+          reply_length?: string | null
+          updated_at?: string
         }
         Update: {
-          created_at?: string
-          id?: string
+          allowed_languages?: string[] | null
+          assistant_instructions?: string | null
+          business_description?: string | null
+          contact_ask_after_turns?: number | null
+          contact_ask_policy?: string | null
+          contact_fields?: string[] | null
+          contact_source?: string | null
+          default_language?: string | null
+          extra_contacts?: Json | null
+          extra_intent_keywords?: string[] | null
+          messages?: Json
           organization_id?: string
-          role?: Database["public"]["Enums"]["organization_role"]
-          user_id?: string
+          persona?: string | null
+          primary_email?: string | null
+          primary_phone?: string | null
+          primary_whatsapp?: string | null
+          product_terms?: string[] | null
+          reply_length?: string | null
+          updated_at?: string
         }
         Relationships: [
           {
-            foreignKeyName: "organization_members_organization_id_fkey"
+            foreignKeyName: "organization_assistant_settings_organization_id_fkey"
             columns: ["organization_id"]
-            isOneToOne: false
+            isOneToOne: true
             referencedRelation: "organizations"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "organization_members_user_id_fkey"
-            columns: ["user_id"]
-            isOneToOne: false
-            referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
         ]
       }
       organizations: {
         Row: {
+          analytics_enabled: boolean
           created_at: string
           id: string
           knowledge_revision: number
@@ -1453,6 +1430,7 @@ export type Database = {
           widget_key_version: number
         }
         Insert: {
+          analytics_enabled?: boolean
           created_at?: string
           id?: string
           knowledge_revision?: number
@@ -1463,6 +1441,7 @@ export type Database = {
           widget_key_version?: number
         }
         Update: {
+          analytics_enabled?: boolean
           created_at?: string
           id?: string
           knowledge_revision?: number
@@ -1474,128 +1453,59 @@ export type Database = {
         }
         Relationships: []
       }
-      payments: {
+      platform_assistant_settings: {
         Row: {
-          amount_inr: number
-          created_at: string
-          id: string
-          invoice_id: string | null
-          metadata: Json
-          razorpay_order_id: string | null
-          razorpay_payment_id: string | null
-          status: Database["public"]["Enums"]["payment_status"]
-          user_id: string
-        }
-        Insert: {
-          amount_inr: number
-          created_at?: string
-          id?: string
-          invoice_id?: string | null
-          metadata?: Json
-          razorpay_order_id?: string | null
-          razorpay_payment_id?: string | null
-          status?: Database["public"]["Enums"]["payment_status"]
-          user_id: string
-        }
-        Update: {
-          amount_inr?: number
-          created_at?: string
-          id?: string
-          invoice_id?: string | null
-          metadata?: Json
-          razorpay_order_id?: string | null
-          razorpay_payment_id?: string | null
-          status?: Database["public"]["Enums"]["payment_status"]
-          user_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "payments_invoice_id_fkey"
-            columns: ["invoice_id"]
-            isOneToOne: false
-            referencedRelation: "invoices"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "payments_user_id_fkey"
-            columns: ["user_id"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      plans: {
-        Row: {
-          active: boolean
-          allow_api_access: boolean
-          allow_custom_api: boolean
-          allow_managed_api: boolean
-          allow_white_label: boolean
-          billing_interval: string
-          created_at: string
-          credits_monthly: number
-          id: string
-          max_chatbots: number
-          max_faq_generations: number
-          max_messages: number
-          max_pages: number
-          max_resyncs: number
-          max_team_members: number
-          max_websites: number
-          name: string
-          price_inr: number
-          razorpay_plan_id: string | null
-          slug: string
-          trial_days: number
+          buying_intent_terms: string[] | null
+          contact_ask_max_per_chat: number
+          contact_ask_skip_first_reply: boolean
+          detailed_max_sentences: number
+          detailed_max_words: number
+          id: boolean
+          max_bullets: number
+          max_output_tokens: number
+          messages: Json
+          persona: string | null
+          retrieval_chunk_limit: number
+          retrieval_similarity_threshold: number
+          short_max_sentences: number
+          short_max_words: number
+          style_rules: string[]
           updated_at: string
         }
         Insert: {
-          active?: boolean
-          allow_api_access?: boolean
-          allow_custom_api?: boolean
-          allow_managed_api?: boolean
-          allow_white_label?: boolean
-          billing_interval?: string
-          created_at?: string
-          credits_monthly?: number
-          id?: string
-          max_chatbots?: number
-          max_faq_generations?: number
-          max_messages?: number
-          max_pages?: number
-          max_resyncs?: number
-          max_team_members?: number
-          max_websites?: number
-          name: string
-          price_inr?: number
-          razorpay_plan_id?: string | null
-          slug: string
-          trial_days?: number
+          buying_intent_terms?: string[] | null
+          contact_ask_max_per_chat?: number
+          contact_ask_skip_first_reply?: boolean
+          detailed_max_sentences?: number
+          detailed_max_words?: number
+          id?: boolean
+          max_bullets?: number
+          max_output_tokens?: number
+          messages?: Json
+          persona?: string | null
+          retrieval_chunk_limit?: number
+          retrieval_similarity_threshold?: number
+          short_max_sentences?: number
+          short_max_words?: number
+          style_rules?: string[]
           updated_at?: string
         }
         Update: {
-          active?: boolean
-          allow_api_access?: boolean
-          allow_custom_api?: boolean
-          allow_managed_api?: boolean
-          allow_white_label?: boolean
-          billing_interval?: string
-          created_at?: string
-          credits_monthly?: number
-          id?: string
-          max_chatbots?: number
-          max_faq_generations?: number
-          max_messages?: number
-          max_pages?: number
-          max_resyncs?: number
-          max_team_members?: number
-          max_websites?: number
-          name?: string
-          price_inr?: number
-          razorpay_plan_id?: string | null
-          slug?: string
-          trial_days?: number
+          buying_intent_terms?: string[] | null
+          contact_ask_max_per_chat?: number
+          contact_ask_skip_first_reply?: boolean
+          detailed_max_sentences?: number
+          detailed_max_words?: number
+          id?: boolean
+          max_bullets?: number
+          max_output_tokens?: number
+          messages?: Json
+          persona?: string | null
+          retrieval_chunk_limit?: number
+          retrieval_similarity_threshold?: number
+          short_max_sentences?: number
+          short_max_words?: number
+          style_rules?: string[]
           updated_at?: string
         }
         Relationships: []
@@ -1608,7 +1518,6 @@ export type Database = {
           id: string
           platform_role: Database["public"]["Enums"]["platform_role"]
           razorpay_customer_id: string | null
-          suspended_at: string | null
           updated_at: string
         }
         Insert: {
@@ -1618,7 +1527,6 @@ export type Database = {
           id: string
           platform_role?: Database["public"]["Enums"]["platform_role"]
           razorpay_customer_id?: string | null
-          suspended_at?: string | null
           updated_at?: string
         }
         Update: {
@@ -1628,7 +1536,6 @@ export type Database = {
           id?: string
           platform_role?: Database["public"]["Enums"]["platform_role"]
           razorpay_customer_id?: string | null
-          suspended_at?: string | null
           updated_at?: string
         }
         Relationships: []
@@ -1812,77 +1719,35 @@ export type Database = {
           },
         ]
       }
-      subscriptions: {
+      staff: {
         Row: {
-          auto_renew: boolean
-          billing_period_start: string | null
           created_at: string
-          credits_remaining: number
-          expires_at: string | null
-          grace_ends_at: string | null
-          id: string
-          metadata: Json
-          plan_id: string
-          razorpay_plan_id: string | null
-          razorpay_subscription_id: string | null
-          starts_at: string
-          status: Database["public"]["Enums"]["subscription_status"]
-          trial_ends_at: string | null
-          updated_at: string
-          user_id: string
+          disabled_at: string | null
+          disabled_by: string | null
+          display_name: string | null
+          email: string
+          invited_by: string | null
+          role: string
         }
         Insert: {
-          auto_renew?: boolean
-          billing_period_start?: string | null
           created_at?: string
-          credits_remaining?: number
-          expires_at?: string | null
-          grace_ends_at?: string | null
-          id?: string
-          metadata?: Json
-          plan_id: string
-          razorpay_plan_id?: string | null
-          razorpay_subscription_id?: string | null
-          starts_at?: string
-          status?: Database["public"]["Enums"]["subscription_status"]
-          trial_ends_at?: string | null
-          updated_at?: string
-          user_id: string
+          disabled_at?: string | null
+          disabled_by?: string | null
+          display_name?: string | null
+          email: string
+          invited_by?: string | null
+          role?: string
         }
         Update: {
-          auto_renew?: boolean
-          billing_period_start?: string | null
           created_at?: string
-          credits_remaining?: number
-          expires_at?: string | null
-          grace_ends_at?: string | null
-          id?: string
-          metadata?: Json
-          plan_id?: string
-          razorpay_plan_id?: string | null
-          razorpay_subscription_id?: string | null
-          starts_at?: string
-          status?: Database["public"]["Enums"]["subscription_status"]
-          trial_ends_at?: string | null
-          updated_at?: string
-          user_id?: string
+          disabled_at?: string | null
+          disabled_by?: string | null
+          display_name?: string | null
+          email?: string
+          invited_by?: string | null
+          role?: string
         }
-        Relationships: [
-          {
-            foreignKeyName: "subscriptions_plan_id_fkey"
-            columns: ["plan_id"]
-            isOneToOne: false
-            referencedRelation: "plans"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "subscriptions_user_id_fkey"
-            columns: ["user_id"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-        ]
+        Relationships: []
       }
       system_settings: {
         Row: {
@@ -1939,150 +1804,6 @@ export type Database = {
             columns: ["organization_id"]
             isOneToOne: true
             referencedRelation: "organizations"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      usage_tracking: {
-        Row: {
-          crawls_used: number
-          created_at: string
-          credits_used: number
-          faq_generations_used: number
-          id: string
-          messages_used: number
-          pages_indexed: number
-          period: string
-          resyncs_used: number
-          updated_at: string
-          user_id: string
-        }
-        Insert: {
-          crawls_used?: number
-          created_at?: string
-          credits_used?: number
-          faq_generations_used?: number
-          id?: string
-          messages_used?: number
-          pages_indexed?: number
-          period: string
-          resyncs_used?: number
-          updated_at?: string
-          user_id: string
-        }
-        Update: {
-          crawls_used?: number
-          created_at?: string
-          credits_used?: number
-          faq_generations_used?: number
-          id?: string
-          messages_used?: number
-          pages_indexed?: number
-          period?: string
-          resyncs_used?: number
-          updated_at?: string
-          user_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "usage_tracking_user_id_fkey"
-            columns: ["user_id"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      user_api_keys: {
-        Row: {
-          active: boolean
-          chat_model: string | null
-          created_at: string
-          encrypted_key: string
-          id: string
-          key_hint: string | null
-          last_validated_at: string | null
-          provider: Database["public"]["Enums"]["api_provider"]
-          updated_at: string
-          user_id: string
-          validation_error_code: string | null
-          validation_status: string
-        }
-        Insert: {
-          active?: boolean
-          chat_model?: string | null
-          created_at?: string
-          encrypted_key: string
-          id?: string
-          key_hint?: string | null
-          last_validated_at?: string | null
-          provider: Database["public"]["Enums"]["api_provider"]
-          updated_at?: string
-          user_id: string
-          validation_error_code?: string | null
-          validation_status?: string
-        }
-        Update: {
-          active?: boolean
-          chat_model?: string | null
-          created_at?: string
-          encrypted_key?: string
-          id?: string
-          key_hint?: string | null
-          last_validated_at?: string | null
-          provider?: Database["public"]["Enums"]["api_provider"]
-          updated_at?: string
-          user_id?: string
-          validation_error_code?: string | null
-          validation_status?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "user_api_keys_user_id_fkey"
-            columns: ["user_id"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      user_api_tokens: {
-        Row: {
-          created_at: string
-          id: string
-          last_used_at: string | null
-          name: string
-          scopes: string[]
-          token_hash: string
-          token_prefix: string
-          user_id: string
-        }
-        Insert: {
-          created_at?: string
-          id?: string
-          last_used_at?: string | null
-          name: string
-          scopes?: string[]
-          token_hash: string
-          token_prefix: string
-          user_id: string
-        }
-        Update: {
-          created_at?: string
-          id?: string
-          last_used_at?: string | null
-          name?: string
-          scopes?: string[]
-          token_hash?: string
-          token_prefix?: string
-          user_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "user_api_tokens_user_id_fkey"
-            columns: ["user_id"]
-            isOneToOne: false
-            referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
         ]
@@ -2217,24 +1938,6 @@ export type Database = {
           },
         ]
       }
-      webhook_events: {
-        Row: {
-          event_type: string
-          id: string
-          processed_at: string
-        }
-        Insert: {
-          event_type: string
-          id: string
-          processed_at?: string
-        }
-        Update: {
-          event_type?: string
-          id?: string
-          processed_at?: string
-        }
-        Relationships: []
-      }
       widget_sessions: {
         Row: {
           asn: string | null
@@ -2349,15 +2052,47 @@ export type Database = {
           },
         ]
       }
+      widget_last_seen: {
+        Row: {
+          first_seen_at: string
+          last_seen_at: string
+          organization_id: string
+          origin: string
+        }
+        Insert: {
+          first_seen_at?: string
+          last_seen_at?: string
+          organization_id: string
+          origin: string
+        }
+        Update: {
+          first_seen_at?: string
+          last_seen_at?: string
+          organization_id?: string
+          origin?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "widget_last_seen_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       widget_settings: {
         Row: {
           approved_origins: string[]
-          chat_model: string
+          chat_model: string | null
+          color_mode: string
           created_at: string
           custom_colors: Json | null
+          dark_colors: Json | null
           icon_preset: string
           icon_url: string | null
           launcher_hint: string | null
+          open_animation: string
           organization_id: string
           powered_by_text: string | null
           powered_by_url: string | null
@@ -2369,12 +2104,15 @@ export type Database = {
         }
         Insert: {
           approved_origins?: string[]
-          chat_model?: string
+          chat_model?: string | null
           created_at?: string
+          color_mode?: string
           custom_colors?: Json | null
+          dark_colors?: Json | null
           icon_preset?: string
           icon_url?: string | null
           launcher_hint?: string | null
+          open_animation?: string
           organization_id: string
           powered_by_text?: string | null
           powered_by_url?: string | null
@@ -2386,12 +2124,15 @@ export type Database = {
         }
         Update: {
           approved_origins?: string[]
-          chat_model?: string
+          chat_model?: string | null
           created_at?: string
+          color_mode?: string
           custom_colors?: Json | null
+          dark_colors?: Json | null
           icon_preset?: string
           icon_url?: string | null
           launcher_hint?: string | null
+          open_animation?: string
           organization_id?: string
           powered_by_text?: string | null
           powered_by_url?: string | null
@@ -2500,6 +2241,15 @@ export type Database = {
     }
     Functions: {
       ack_chat_postprocess: { Args: { p_msg_id: number }; Returns: Json }
+      ai_spend_by_organization: {
+        Args: never
+        Returns: {
+          current_window_usd: number
+          organization_id: string
+          running_since: string | null
+          tracked_usd: number
+        }[]
+      }
       bump_knowledge_revision: {
         Args: { p_organization_id: string }
         Returns: number
@@ -2567,13 +2317,6 @@ export type Database = {
         Args: { p_organization_id: string; p_widget_key: string }
         Returns: Json
       }
-      has_organization_role: {
-        Args: {
-          allowed_roles: Database["public"]["Enums"]["organization_role"][]
-          org_id: string
-        }
-        Returns: boolean
-      }
       increment_rate_limit_bucket: {
         Args: {
           p_bucket_key: string
@@ -2582,7 +2325,7 @@ export type Database = {
         }
         Returns: Json
       }
-      is_organization_member: { Args: { org_id: string }; Returns: boolean }
+      is_active_staff: { Args: never; Returns: boolean }
       is_platform_admin: { Args: never; Returns: boolean }
       mark_chat_postprocess_stage: {
         Args: {
@@ -2611,6 +2354,19 @@ export type Database = {
           page_url: string
           similarity: number
         }[]
+      }
+      auth_user_id_for_email: {
+        Args: { p_email: string }
+        Returns: string
+      }
+      current_staff_role: { Args: never; Returns: string }
+      record_widget_seen: {
+        Args: { p_organization_id: string; p_origin: string }
+        Returns: undefined
+      }
+      org_ai_spend_summary: {
+        Args: { p_days?: number; p_organization_id: string }
+        Returns: Json
       }
       prepare_dashboard_chat:
         | {
@@ -2649,16 +2405,6 @@ export type Database = {
         }
         Returns: Json
       }
-      record_chat_usage: {
-        Args: {
-          p_credit_cost?: number
-          p_organization_id: string
-          p_period: string
-          p_request_id: string
-          p_user_id: string
-        }
-        Returns: boolean
-      }
       release_chat_request: {
         Args: { p_reason: string; p_request_id: string }
         Returns: Json
@@ -2677,16 +2423,7 @@ export type Database = {
       faq_generation_status: "pending" | "generating" | "completed" | "failed"
       faq_set_status: "draft" | "published"
       import_job_status: "pending" | "processing" | "completed" | "failed"
-      invite_status: "pending" | "accepted" | "declined" | "expired"
-      organization_role: "owner" | "admin" | "member"
-      payment_status: "pending" | "captured" | "failed" | "refunded"
       platform_role: "user" | "admin"
-      subscription_status:
-        | "trialing"
-        | "active"
-        | "past_due"
-        | "cancelled"
-        | "expired"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -2702,12 +2439,12 @@ export type Tables<
   DefaultSchemaTableNameOrOptions extends
     | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
         DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -2731,11 +2468,11 @@ export type TablesInsert<
   DefaultSchemaTableNameOrOptions extends
     | keyof DefaultSchema["Tables"]
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -2756,11 +2493,11 @@ export type TablesUpdate<
   DefaultSchemaTableNameOrOptions extends
     | keyof DefaultSchema["Tables"]
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -2781,11 +2518,11 @@ export type Enums<
   DefaultSchemaEnumNameOrOptions extends
     | keyof DefaultSchema["Enums"]
     | { schema: keyof DatabaseWithoutInternals },
-  EnumName extends DefaultSchemaEnumNameOrOptions extends {
+  EnumName extends (DefaultSchemaEnumNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaEnumNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -2798,11 +2535,11 @@ export type CompositeTypes<
   PublicCompositeTypeNameOrOptions extends
     | keyof DefaultSchema["CompositeTypes"]
     | { schema: keyof DatabaseWithoutInternals },
-  CompositeTypeName extends PublicCompositeTypeNameOrOptions extends {
+  CompositeTypeName extends (PublicCompositeTypeNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
-    : never = never,
+    : never) = never,
 > = PublicCompositeTypeNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -2818,17 +2555,7 @@ export const Constants = {
       faq_generation_status: ["pending", "generating", "completed", "failed"],
       faq_set_status: ["draft", "published"],
       import_job_status: ["pending", "processing", "completed", "failed"],
-      invite_status: ["pending", "accepted", "declined", "expired"],
-      organization_role: ["owner", "admin", "member"],
-      payment_status: ["pending", "captured", "failed", "refunded"],
       platform_role: ["user", "admin"],
-      subscription_status: [
-        "trialing",
-        "active",
-        "past_due",
-        "cancelled",
-        "expired",
-      ],
     },
   },
 } as const

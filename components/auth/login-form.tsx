@@ -4,7 +4,6 @@ import { useActionState } from "react";
 import Link from "next/link";
 
 import { loginAction } from "@/lib/actions/auth";
-import { OAuthButtons } from "@/components/auth/oauth-buttons";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -21,11 +20,9 @@ import { Label } from "@/components/ui/label";
 
 type LoginFormProps = {
   redirectTo?: string;
-  registered?: boolean;
-  trialWarning?: boolean;
 };
 
-export function LoginForm({ redirectTo, registered, trialWarning }: LoginFormProps) {
+export function LoginForm({ redirectTo }: LoginFormProps) {
   const [state, formAction, pending] = useActionState(
     async (_prev: { error?: string } | null, formData: FormData) => {
       const result = await loginAction(formData);
@@ -45,22 +42,6 @@ export function LoginForm({ redirectTo, registered, trialWarning }: LoginFormPro
       </CardHeader>
       <form action={formAction}>
         <CardContent className="space-y-4">
-          {registered && (
-            <Alert>
-              <AlertDescription>
-                Account created successfully. Please sign in.
-                {trialWarning && (
-                  <span className="mt-2 block">
-                    Your free trial could not be activated automatically. Visit{" "}
-                    <Link href="/billing" className="font-medium underline">
-                      Billing
-                    </Link>{" "}
-                    after signing in.
-                  </span>
-                )}
-              </AlertDescription>
-            </Alert>
-          )}
           {state?.error && (
             <Alert variant="destructive">
               <AlertDescription>{state.error}</AlertDescription>
@@ -102,20 +83,8 @@ export function LoginForm({ redirectTo, registered, trialWarning }: LoginFormPro
           <Button type="submit" className="w-full" disabled={pending}>
             {pending ? "Signing in..." : "Sign in"}
           </Button>
-          <div className="relative w-full">
-            <div className="absolute inset-0 flex items-center">
-              <span className="w-full border-t" />
-            </div>
-            <div className="relative flex justify-center text-xs uppercase">
-              <span className="bg-card px-2 text-muted-foreground">Or continue with</span>
-            </div>
-          </div>
-          <OAuthButtons redirectTo={redirectTo} />
           <p className="text-center text-sm text-muted-foreground">
-            Don&apos;t have an account?{" "}
-            <Link href="/register" className="text-primary hover:underline">
-              Create one
-            </Link>
+            Accounts are by invitation. Ask a SnapBot admin for access.
           </p>
         </CardFooter>
       </form>

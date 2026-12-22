@@ -8,7 +8,7 @@ project and Vercel environment for development, staging, and production.
 
 1. Create a Supabase project in a region close to your application functions.
 2. Copy `.env.example` to an ignored `.env.local` and add that project's URL,
-   anon key, service-role key, and a strong random `ENCRYPTION_SECRET`.
+   publishable key, secret key, and a strong random `ENCRYPTION_SECRET`.
 3. Link the local repository and apply the canonical migration chain:
 
    ```powershell
@@ -22,7 +22,26 @@ project and Vercel environment for development, staging, and production.
 
    Apply only the timestamped files in `supabase/migrations`.
 
-## 2. Configure application variables
+## 2. Create the first admin
+
+There is no public sign-up. Only people in the `staff` table can use the
+dashboard, and it starts empty.
+
+1. In Supabase, turn off **Allow new users to sign up** in the Authentication
+   settings.
+2. Under **Authentication → Users**, add a user with your email and a strong
+   password, and mark the email as confirmed.
+3. In the SQL editor, add the same email in lowercase:
+
+   ```sql
+   insert into public.staff (email, role) values ('you@example.com', 'admin');
+   ```
+
+After the app is running, invite everyone else from **Admin → Team**. For the
+invitation and password-reset links to work, set your app's origin as the Site
+URL and allow `YOUR_ORIGIN/auth/**` as a redirect URL in Supabase.
+
+## 3. Configure application variables
 
 Set these in your host's encrypted environment-variable settings. Never commit
 real values or expose server-only variables through `NEXT_PUBLIC_*` names.
@@ -36,17 +55,16 @@ real values or expose server-only variables through `NEXT_PUBLIC_*` names.
 | `ENCRYPTION_SECRET` | Stable server-only secret used to encrypt provider keys at rest. Do not rotate it without a provider-key re-encryption plan. |
 | `CRON_SECRET` | Unique server-only secret of at least 32 random characters for internal workers. |
 | `WIDGET_ALLOWED_ORIGINS` | Optional legacy CORS fallback. Per-organization approved origins remain authoritative. |
-| `PROVIDER_ALERT_EMAIL` | Optional explicit operational mailbox. If unset, alerts are not sent. |
+| `PROVIDER_ALERT_EMAIL` | Optional extra recipient for provider-error alerts, which already go to every active admin. |
 
-Add payment, email, analytics, messaging, and provider variables only for the
-features you enable. Preserve the legacy plan split: Free Trial and Growth
-Managed use the platform Gemini key, while Growth BYOK users configure their own
-Gemini key through **Settings → API Keys**. Configure platform Gemini and
-Firecrawl keys after an administrator signs in through **Admin → Provider
-Keys**. Keys are validated then encrypted in the database; they are not browser
-variables.
+Email alerts to admins need both `RESEND_API_KEY` and `EMAIL_FROM`. The other
+optional variables are described in `.env.example`.
 
-## 3. Deploy the application
+Add the Gemini and Firecrawl keys in the dashboard after an admin signs in,
+under **Admin → AI and keys**. Keys are validated, then encrypted in the
+database; they are not environment variables.
+
+## 4. Deploy the application
 
 1. Import the repository into your preferred Next.js host or build it with
    `npm run build`.
@@ -57,7 +75,7 @@ variables.
 4. Confirm the deployed health pages, authentication flows, and dashboard load
    without exposing server-only configuration.
 
-## 4. Configure each widget organization
+## 5. Configure each widget organization
 
 1. In the organization widget settings, add each exact embedded-site origin to
    `approved_origins`. HTTPS is required except for explicit local development
@@ -67,7 +85,7 @@ variables.
 3. Verify a visitor receives streamed text and safe public citations. The JSON
    widget endpoint remains available for integrations that do not use streaming.
 
-## 5. Configure durable post-processing
+## 6. Configure durable post-processing
 
 The migration installs secure queue functions; configure the worker only after
 the application URL and `CRON_SECRET` exist. Create an ignored local file from
@@ -90,7 +108,7 @@ Confirm the status is healthy before relying on queued history, cache writes,
 retrieval logging, and qualification. The status output is redacted; do not add
 tokens to SQL migrations or support tickets.
 
-## 6. Release smoke test
+## 7. Release smoke test
 
 Use synthetic knowledge and a dedicated test organization:
 
@@ -104,7 +122,7 @@ Then confirm the queue drains and a following turn sees the expected history
 and lead state. Include one correction-and-recall turn to confirm current-chat
 memory remains private to the active session.
 
-## 7. Before production
+## 8. Before production
 
 Run the full local quality gate, verify migrations and RLS in the target
 project, and test the exact origins that will host the widget. Rotate any

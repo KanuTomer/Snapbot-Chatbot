@@ -14,7 +14,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: npm
 
       - run: npm ci
@@ -34,7 +34,4 @@ jobs:
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: placeholder-publishable-key
           SUPABASE_SECRET_KEY: placeholder-secret-key
           ENCRYPTION_SECRET: placeholder-encryption-secret-32chars
-          RAZORPAY_KEY_ID: placeholder
-          RAZORPAY_KEY_SECRET: placeholder
-          RAZORPAY_WEBHOOK_SECRET: placeholder
           CRON_SECRET: placeholder

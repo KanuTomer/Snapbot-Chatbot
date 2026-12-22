@@ -1,6 +1,9 @@
-import { GoogleGenerativeAI } from "@google/generative-ai";
-
 import { embedText } from "@/lib/gemini/embeddings";
+import {
+  chatThinkingConfig,
+  createGenAIClient,
+  isVertexCredential,
+} from "@/lib/gemini/genai-client";
 import { FALLBACK_MODEL } from "@/lib/system/default-ai-model";
 import type { ApiProvider } from "@/types";
 
@@ -14,13 +17,13 @@ const defaultDeps: ValidationDeps = {
   validateGeminiEmbedding: (key) =>
     embedText("SnapBot credential validation", "query", key),
   async validateGeminiChat(key) {
-    const model = new GoogleGenerativeAI(key).getGenerativeModel({
+    const result = await createGenAIClient(key).models.generateContent({
       model: FALLBACK_MODEL,
+      contents:
+        "Reply with exactly the word OK. This is a credential validation request.",
+      config: { thinkingConfig: chatThinkingConfig(FALLBACK_MODEL) },
     });
-    const result = await model.generateContent(
-      "Reply with exactly the word OK. This is a credential validation request."
-    );
-    if (!result.response.text().trim()) throw new Error("Empty Gemini response");
+    if (!result.text?.trim()) throw new Error("Empty Gemini response");
   },
   async validateFirecrawl(key) {
     const response = await fetch(
@@ -42,6 +45,9 @@ export async function validateProviderKey(
   if (!key) throw new Error("API key is required");
 
   if (provider === "gemini") {
+    if (key.startsWith("{") && !isVertexCredential(key)) {
+      throw new Error("Not a valid Vertex AI service-account JSON");
+    }
     await Promise.all([
       deps.validateGeminiEmbedding(key),
       deps.validateGeminiChat(key),
@@ -57,7 +63,10 @@ export function providerValidationErrorCode(error: unknown): string {
   if (
     message.includes("401") ||
     message.includes("403") ||
-    message.includes("api key")
+    message.includes("api key") ||
+    message.includes("permission_denied") ||
+    message.includes("unauthenticated") ||
+    message.includes("invalid_grant")
   ) {
     return "invalid_credentials";
   }

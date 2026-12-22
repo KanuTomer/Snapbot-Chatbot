@@ -1,7 +1,13 @@
 import { after, NextResponse } from "next/server";
 
-import { getAuthenticatedUser, verifyOrgMembership } from "@/lib/api/auth";
+import { getAuthenticatedUser, getOrgAccess } from "@/lib/api/auth";
 import { executeChatAnswer } from "@/lib/chat/answer";
+import { getSuggestedFaqAnswer } from "@/lib/faqs/suggested-answer";
+import {
+  chatErrorHeaders,
+  chatPreparationErrorBody,
+  chatServiceErrorBody,
+} from "@/lib/chat/chat-error-response";
 import { toPublicChatCitations } from "@/lib/chat/public-citations";
 import { createChatRequestPerf } from "@/lib/chat/request-perf";
 import {
@@ -25,12 +31,18 @@ function sseChunk(event: string, data: unknown): Uint8Array {
 
 export async function POST(request: Request, context: RouteContext) {
   const requestId = crypto.randomUUID();
-  const user = await getAuthenticatedUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
   const { orgId } = await context.params;
-  const membership = await verifyOrgMembership(orgId, user.id);
-  if (!membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  // Starts at route entry so auth and membership are part of the trace.
+  const perf = createChatRequestPerf(requestId, "dashboard_stream", orgId);
+  const access = await perf.measure("auth", async () => {
+    const user = await getAuthenticatedUser();
+    if (!user) return { status: 401 as const };
+    const membership = await getOrgAccess(orgId);
+    return membership ? { status: 200 as const, user } : { status: 403 as const };
+  });
+  if (access.status === 401) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (access.status === 403) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  const { user } = access;
 
   let body: unknown;
   try {
@@ -46,7 +58,6 @@ export async function POST(request: Request, context: RouteContext) {
     );
   }
 
-  const perf = createChatRequestPerf(requestId, "dashboard_stream", orgId);
   let runtime;
   try {
     runtime = await perf.measure("prepare", () =>
@@ -59,40 +70,60 @@ export async function POST(request: Request, context: RouteContext) {
     );
   } catch (error) {
     if (error instanceof ChatPreparationError) {
+      perf.log({ success: false, code: error.code });
       return NextResponse.json(
-        { error: "Chat is unavailable for this account." },
-        { status: error.status, headers: { "X-Request-Id": requestId } }
+        chatPreparationErrorBody(error.code, requestId, error.retryAfterSeconds),
+        {
+          status: error.status,
+          headers: chatErrorHeaders(requestId, error.retryAfterSeconds),
+        }
       );
     }
     console.error(`[dashboard-chat:${requestId}] preparation failed`, error);
-    return NextResponse.json(
-      { error: "Chat is temporarily unavailable.", requestId },
-      { status: 503, headers: { "X-Request-Id": requestId } }
-    );
+    perf.log({ success: false, code: "preparation_failed" });
+    return NextResponse.json(chatServiceErrorBody(requestId), {
+      status: 503,
+      headers: { "X-Request-Id": requestId },
+    });
   }
 
+  // A clicked suggested-FAQ chip gets its stored answer, saved to memory.
+  const faqAnswer = parsed.data.fromFaq
+    ? (await getSuggestedFaqAnswer(orgId, parsed.data.question)) ?? undefined
+    : undefined;
+
+  // Aborts embedding and generation when the client disconnects.
+  const streamCancel = new AbortController();
+  const signal = AbortSignal.any([request.signal, streamCancel.signal]);
+
   const stream = new ReadableStream<Uint8Array>({
+    cancel() {
+      streamCancel.abort();
+    },
     async start(controller) {
       let visibleText = "";
       try {
-        const execution = await executeChatAnswer(orgId, parsed.data.question, {
+        const execution = await perf.measure("answer", () => executeChatAnswer(orgId, parsed.data.question, {
           importJobId: parsed.data.importJobId,
           limit: parsed.data.limit,
           threshold: parsed.data.threshold,
           browserLocale: parsed.data.browserLocale,
+          faqAnswer,
           model: runtime.chatModel,
           apiKey: runtime.geminiApiKey,
-          billingUserId: runtime.billingUserId,
           knowledgeRevision: runtime.knowledgeRevision,
           conversationState: runtime.conversationState,
           conversationMemory: runtime.conversationMemory,
+          assistantSettings: runtime.assistantSettings,
           history: { source: "dashboard" },
+          requestId,
+          signal,
           onFirstToken: () => perf.firstToken(),
           onDelta: (text) => {
             visibleText += text;
             controller.enqueue(sseChunk("delta", { text }));
           },
-        });
+        }));
         if (visibleText !== execution.response.answer) {
           throw new Error("streamed_text_mismatch");
         }
@@ -103,6 +134,7 @@ export async function POST(request: Request, context: RouteContext) {
           response: execution.response,
           state: execution.settlementState,
           postprocess: execution.postprocess,
+          contactAsk: execution.contactAsk,
         });
         const settlement = Math.round(performance.now() - settlementStart);
         scheduleImmediatePostprocess();
@@ -114,6 +146,7 @@ export async function POST(request: Request, context: RouteContext) {
             language: execution.response.language,
             available: execution.response.available,
             contact: execution.response.contact,
+            showContactBlock: execution.response.showContactBlock,
           })
         );
         perf.log({ success: true, kind: execution.response.kind, settlement });
@@ -123,7 +156,13 @@ export async function POST(request: Request, context: RouteContext) {
         } catch (releaseError) {
           console.error(`[dashboard-chat:${requestId}] release failed`, releaseError);
         }
+        if (signal.aborted) {
+          // The client went away; nothing to report or send.
+          perf.log({ success: false, code: "client_cancelled" });
+          return;
+        }
         const providerError = classifyProviderFailure(error);
+        perf.log({ success: false, code: providerError ? "provider_error" : "stream_error" });
         if (providerError) {
           after(() =>
             reportProviderErrorAwait({

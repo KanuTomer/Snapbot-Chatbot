@@ -3,14 +3,20 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 
-import { useUsageLimitModal } from "@/components/billing/use-usage-limit-modal";
 import { Label } from "@/components/ui/label";
 import {
   getContactHeading,
   getServiceUnavailableMessage,
 } from "@/lib/chat/language";
-import { consumeChatStream } from "@/lib/chat/stream-client";
+import { whatsappHref } from "@/lib/chat/contact-links";
+import { splitReplyLinks } from "@/lib/chat/reply-links";
+import {
+  consumeChatStream,
+  INCOMPLETE_STREAM_MESSAGE,
+  type ChatStreamError,
+} from "@/lib/chat/stream-client";
 import { DEFAULT_WELCOME_MESSAGE } from "@/lib/widget/constants";
+import { readableTextOn } from "@/lib/widget/custom-colors";
 import { resolveThemeColors } from "@/lib/widget/themes";
 import type {
   ChatCitation,
@@ -27,8 +33,11 @@ type Message = {
   content: string;
   kind?: ChatResponseKind;
   contact?: ChatContactInfo;
+  showContactBlock?: boolean;
   language?: ChatLanguage;
   citations?: ChatCitation[];
+  /** The stream ended before `done`: the text shown is only part of the reply. */
+  incomplete?: boolean;
 };
 
 export type WidgetAppearanceProps = {
@@ -55,8 +64,20 @@ function hasContactInfo(contact?: ChatContactInfo): boolean {
   return (
     contact.emails.length > 0 ||
     contact.phones.length > 0 ||
-    contact.tollFree.length > 0
+    contact.tollFree.length > 0 ||
+    (contact.whatsapp?.length ?? 0) > 0
   );
+}
+
+/** The server's decision; older responses without it fall back to the wording check. */
+function shouldShowContactBlock(message: Message): boolean {
+  if (typeof message.showContactBlock === "boolean") return message.showContactBlock;
+  return !/whatsapp|share your name|contact you soon|email/i.test(message.content);
+}
+
+function withLabel(contact: ChatContactInfo, value: string): string {
+  const label = contact.labels?.[value];
+  return label ? `${label}: ${value}` : value;
 }
 
 function BotBubble({
@@ -67,7 +88,7 @@ function BotBubble({
   colors: WidgetThemeColors;
 }) {
   const language = message.language ?? "en";
-  const isUnavailable = message.kind === "service_unavailable";
+  const isUnavailable = message.kind === "service_unavailable" || message.incomplete;
   const isNoAnswer = message.kind === "no_answer";
 
   return (
@@ -82,13 +103,32 @@ function BotBubble({
       }}
     >
       <div className="flex flex-col gap-2">
-        <p className="whitespace-pre-wrap">{message.content}</p>
+        <p className="whitespace-pre-wrap">
+          {splitReplyLinks(message.content).map((part, index) =>
+            part.type === "link" ? (
+              <a
+                key={index}
+                href={part.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline"
+                style={{ color: colors.accent }}
+              >
+                {part.text}
+              </a>
+            ) : (
+              part.text
+            )
+          )}
+        </p>
+
+        {message.incomplete && (
+          <p className="m-0 text-xs italic opacity-80">{INCOMPLETE_STREAM_MESSAGE}</p>
+        )}
 
         {isNoAnswer &&
           hasContactInfo(message.contact) &&
-          !/whatsapp|share your name|contact you soon|email/i.test(
-            message.content
-          ) && (
+          shouldShowContactBlock(message) && (
           <div
             className="flex flex-col gap-1.5 border-t border-dashed pt-2.5"
             style={{ borderColor: colors.border }}
@@ -104,7 +144,7 @@ function BotBubble({
                   className="text-[13px] hover:underline"
                   style={{ color: colors.accent }}
                 >
-                  {email}
+                  {withLabel(message.contact!, email)}
                 </a>
               ))}
               {message.contact!.tollFree.map((number) => (
@@ -124,7 +164,21 @@ function BotBubble({
                   className="text-[13px] hover:underline"
                   style={{ color: colors.accent }}
                 >
-                  {phone}
+                  {withLabel(message.contact!, phone)}
+                </a>
+              ))}
+              {(message.contact!.whatsapp ?? []).map((number) => (
+                <a
+                  key={`wa-${number}`}
+                  href={whatsappHref(number)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[13px] hover:underline"
+                  style={{ color: colors.accent }}
+                >
+                  {message.contact!.labels?.[number]
+                    ? `${message.contact!.labels[number]} (WhatsApp): ${number}`
+                    : `WhatsApp: ${number}`}
                 </a>
               ))}
             </div>
@@ -160,7 +214,6 @@ export function OrgChatTester({
   importJobs,
   widgetAppearance,
 }: OrgChatTesterProps) {
-  const { modal, handleApiResponse } = useUsageLimitModal();
   const colors = useMemo(
     () =>
       resolveThemeColors(
@@ -209,7 +262,7 @@ export function OrgChatTester({
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, pending]);
 
-  async function sendQuestion(text: string) {
+  async function sendQuestion(text: string, fromFaq = false) {
     const trimmed = text.trim();
     if (!trimmed || pending) return;
 
@@ -226,13 +279,9 @@ export function OrgChatTester({
           question: trimmed,
           importJobId: importJobId || undefined,
           chatSessionId: getDashboardSessionId(),
+          fromFaq: fromFaq || undefined,
         }),
       });
-
-      if (await handleApiResponse(response)) {
-        setMessages((prev) => prev.slice(0, -1));
-        return;
-      }
 
       const data = await response.json();
       if (!response.ok) {
@@ -240,7 +289,11 @@ export function OrgChatTester({
           ...prev,
           {
             role: "assistant",
-            content: getServiceUnavailableMessage("en"),
+            // The typed error body says what to do (wait, add a key, ...).
+            content:
+              typeof data?.message === "string"
+                ? data.message
+                : getServiceUnavailableMessage("en"),
             kind: "service_unavailable",
             language: "en",
           },
@@ -255,6 +308,7 @@ export function OrgChatTester({
           content: data.answer ?? "No answer",
           kind: data.kind ?? "answer",
           contact: data.contact,
+          showContactBlock: data.showContactBlock,
           language: data.language,
           citations: data.citations,
         },
@@ -274,7 +328,7 @@ export function OrgChatTester({
     }
   }
 
-  async function sendQuestionStreaming(text: string) {
+  async function sendQuestionStreaming(text: string, fromFaq = false) {
     const trimmed = text.trim();
     if (!trimmed || pending) return;
 
@@ -294,6 +348,7 @@ export function OrgChatTester({
           question: trimmed,
           importJobId: importJobId || undefined,
           chatSessionId: getDashboardSessionId(),
+          fromFaq: fromFaq || undefined,
         },
         {
           onDelta(delta) {
@@ -314,16 +369,22 @@ export function OrgChatTester({
                 language: payload.language,
                 citations: payload.citations,
                 contact: payload.contact,
+                showContactBlock: payload.showContactBlock,
               };
               return next;
             });
           },
-          onError(message) {
+          onError(error: ChatStreamError) {
             setMessages((prev) => {
               const next = [...prev];
+              const last = next[next.length - 1];
+              if (error.kind === "incomplete" && last.content) {
+                next[next.length - 1] = { ...last, incomplete: true };
+                return next;
+              }
               next[next.length - 1] = {
                 role: "assistant",
-                content: message || getServiceUnavailableMessage("en"),
+                content: error.message || getServiceUnavailableMessage("en"),
                 kind: "service_unavailable",
                 language: "en",
               };
@@ -348,14 +409,13 @@ export function OrgChatTester({
     }
   }
 
+  // Sent like a typed question, flagged as a chip: the server replies with the
+  // stored answer and keeps the turn in this tab's chat memory, as the widget does.
   function handleFaqClick(faq: WidgetSuggestedFaq) {
     if (pending) return;
-    setHasInteracted(true);
-    setMessages((prev) => [
-      ...prev,
-      { role: "user", content: faq.question },
-      { role: "assistant", content: faq.answer, kind: "answer" },
-    ]);
+    void (streamMode
+      ? sendQuestionStreaming(faq.question, true)
+      : sendQuestion(faq.question, true));
   }
 
   function handleSubmit(event: React.FormEvent) {
@@ -372,7 +432,6 @@ export function OrgChatTester({
 
   return (
     <>
-      {modal}
       <div className="mx-auto w-full max-w-sm space-y-3">
         {importJobs.length > 0 && (
           <div className="rounded-lg border bg-card">
@@ -441,8 +500,8 @@ export function OrgChatTester({
           }}
         >
           <div
-            className="flex items-center justify-between px-4 py-4 text-white"
-            style={{ background: colors.header }}
+            className="flex items-center justify-between px-4 py-4"
+            style={{ background: colors.header, color: readableTextOn(colors.header) }}
           >
             <h3 className="text-base font-semibold">{widgetAppearance.title}</h3>
           </div>
@@ -455,9 +514,10 @@ export function OrgChatTester({
               msg.role === "user" ? (
                 <div
                   key={index}
-                  className="max-w-[88%] self-end rounded-xl px-3.5 py-2.5 text-sm leading-normal text-white"
+                  className="max-w-[88%] self-end rounded-xl px-3.5 py-2.5 text-sm leading-normal"
                   style={{
                     background: colors.userBubble,
+                    color: readableTextOn(colors.userBubble),
                     borderBottomRightRadius: 4,
                   }}
                 >
@@ -468,9 +528,24 @@ export function OrgChatTester({
               )
             )}
             {pending && (
-              <p className="self-start text-[13px] italic text-[#737373]">
-                Thinking...
-              </p>
+              <div
+                className="flex items-center gap-[5px] self-start rounded-xl border px-3.5 py-2.5"
+                style={{
+                  background: colors.botBubble,
+                  borderColor: colors.border,
+                  borderBottomLeftRadius: 4,
+                }}
+                aria-label="Assistant is typing"
+              >
+                {[0, 150, 300].map((delay) => (
+                  <span
+                    key={delay}
+                    aria-hidden
+                    className="size-[7px] animate-bounce rounded-full bg-[#737373]"
+                    style={{ animationDelay: `${delay}ms` }}
+                  />
+                ))}
+              </div>
             )}
             <div ref={messagesEndRef} />
           </div>
@@ -523,8 +598,8 @@ export function OrgChatTester({
               <button
                 type="submit"
                 disabled={pending || !question.trim()}
-                className="rounded-lg px-4 text-sm font-medium text-white disabled:opacity-50"
-                style={{ background: colors.button }}
+                className="rounded-lg px-4 text-sm font-medium disabled:opacity-50"
+                style={{ background: colors.button, color: readableTextOn(colors.button) }}
               >
                 Send
               </button>

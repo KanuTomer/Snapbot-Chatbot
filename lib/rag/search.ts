@@ -1,3 +1,4 @@
+import type { AiUsageSource } from "@/lib/ai-usage/record";
 import { embedText } from "@/lib/gemini/embeddings";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { toPgVector } from "@/lib/rag/vector";
@@ -9,6 +10,10 @@ type SearchOptions = {
   importJobId?: string;
   apiKey?: string;
   onTiming?: (part: "embed" | "search", ms: number) => void;
+  /** Aborts the query embedding when the client goes away. */
+  signal?: AbortSignal;
+  /** Who the search is for. Defaults to staff in the dashboard, which doesn't count as spend. */
+  usageSource?: AiUsageSource;
 };
 
 type MatchRow = {
@@ -45,10 +50,13 @@ export async function searchSimilarChunks(
   query: string,
   options: SearchOptions = {}
 ): Promise<RetrievalResult[]> {
-  const { limit = 5, threshold = 0.0, importJobId, apiKey, onTiming } = options;
+  const { limit = 5, threshold = 0.0, importJobId, apiKey, onTiming, signal } = options;
 
   const embedStart = performance.now();
-  const queryEmbedding = await embedText(query, "query", apiKey);
+  const queryEmbedding = await embedText(query, "query", apiKey, {
+    signal,
+    usageTag: { orgId, kind: "query_embedding", source: options.usageSource ?? "tester" },
+  });
   onTiming?.("embed", Math.round(performance.now() - embedStart));
 
   const searchStart = performance.now();

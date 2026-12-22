@@ -1,7 +1,10 @@
 "use client";
 
+import { useState } from "react";
+
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
+import { parseHexColorInput } from "@/lib/widget/custom-colors";
 import type { WidgetThemeColors } from "@/types";
 
 const COLOR_FIELDS: {
@@ -30,10 +33,8 @@ export function WidgetCustomColorsForm({
   onChange,
   disabled,
 }: WidgetCustomColorsFormProps) {
-  function updateField(key: keyof WidgetThemeColors, raw: string) {
-    const normalized = raw.startsWith("#") ? raw : `#${raw}`;
-    if (!/^#[0-9A-Fa-f]{6}$/.test(normalized)) return;
-    onChange({ ...value, [key]: normalized });
+  function updateField(key: keyof WidgetThemeColors, color: string) {
+    if (color !== value[key]) onChange({ ...value, [key]: color });
   }
 
   return (
@@ -49,19 +50,66 @@ export function WidgetCustomColorsForm({
               type="color"
               value={value[key]}
               disabled={disabled}
-              onChange={(e) => updateField(key, e.target.value)}
+              onChange={(e) => {
+                const color = parseHexColorInput(e.target.value);
+                if (color) updateField(key, color);
+              }}
               className="size-9 cursor-pointer rounded border border-input bg-background p-0.5"
             />
-            <Input
-              value={value[key]}
+            <HexColorInput
+              color={value[key]}
+              label={label}
               disabled={disabled}
-              onChange={(e) => updateField(key, e.target.value)}
-              className="h-9 font-mono text-xs uppercase"
-              maxLength={7}
+              onColor={(color) => updateField(key, color)}
             />
           </div>
         </div>
       ))}
     </div>
+  );
+}
+
+/**
+ * Lets a hex code be typed character by character: the text is kept as typed
+ * and the colour updates once it is a complete `#rrggbb`. Leaving the field
+ * with an incomplete value restores the current colour.
+ */
+function HexColorInput({
+  color,
+  label,
+  disabled,
+  onColor,
+}: {
+  color: string;
+  label: string;
+  disabled?: boolean;
+  onColor: (color: string) => void;
+}) {
+  const [text, setText] = useState(color);
+  const [shownColor, setShownColor] = useState(color);
+
+  // Follow changes made elsewhere (swatch, theme switch, reset).
+  if (color !== shownColor) {
+    setShownColor(color);
+    if (parseHexColorInput(text) !== color) setText(color);
+  }
+
+  return (
+    <Input
+      value={text}
+      disabled={disabled}
+      aria-label={`${label} hex colour`}
+      aria-invalid={parseHexColorInput(text) ? undefined : true}
+      onChange={(e) => {
+        setText(e.target.value);
+        const parsed = parseHexColorInput(e.target.value);
+        if (parsed) onColor(parsed);
+      }}
+      onBlur={() => {
+        if (!parseHexColorInput(text)) setText(color);
+      }}
+      className="h-9 font-mono text-xs uppercase"
+      maxLength={7}
+    />
   );
 }

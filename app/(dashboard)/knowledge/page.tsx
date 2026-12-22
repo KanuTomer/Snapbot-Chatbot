@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { BookOpen } from "lucide-react";
 
@@ -8,11 +8,10 @@ import {
   getKnowledgeStats,
   searchKnowledgeGlobal,
 } from "@/lib/actions/knowledge";
-import { getOrganizationById, getUserOrganizations } from "@/lib/actions/organization";
+import { getUserOrganizations } from "@/lib/actions/organization";
 import { orgKnowledgeHref } from "@/lib/knowledge/org-knowledge-href";
 import { KnowledgePageList } from "@/components/knowledge/knowledge-page-list";
 import { KnowledgeSearchForm } from "@/components/knowledge/knowledge-search-form";
-import { OrgKnowledgeView } from "@/components/knowledge/org-knowledge-view";
 import { EmptyState } from "@/components/layout/empty-state";
 import { PageHeader } from "@/components/layout/page-header";
 import { Section } from "@/components/layout/section";
@@ -33,18 +32,9 @@ type KnowledgePageProps = {
 export default async function KnowledgePage({ searchParams }: KnowledgePageProps) {
   const { query, orgId } = await searchParams;
 
+  // Old links to one project's pages now live inside the project.
   if (orgId) {
-    const organization = await getOrganizationById(orgId);
-
-    if (!organization) {
-      notFound();
-    }
-
-    return (
-      <FadeIn className="space-y-6">
-        <OrgKnowledgeView organization={organization} query={query} />
-      </FadeIn>
-    );
+    redirect(orgKnowledgeHref(orgId, query));
   }
 
   const [stats, pages, organizations] = await Promise.all([
@@ -84,7 +74,7 @@ export default async function KnowledgePage({ searchParams }: KnowledgePageProps
           description="Websites crawled"
         />
         <StatCard
-          label="Organizations"
+          label="Projects"
           value={stats.organizationCount}
           description="With knowledge base access"
         />

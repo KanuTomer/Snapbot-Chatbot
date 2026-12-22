@@ -42,6 +42,8 @@ export async function startCrawl(url: string, apiKey: string): Promise<string> {
     body: JSON.stringify({
       url,
       limit: CRAWL_PAGE_LIMIT,
+      // `/?ref=x` and `/` are the same page; without this they use up the page limit.
+      ignoreQueryParameters: true,
       scrapeOptions: {
         formats: ["markdown"],
       },

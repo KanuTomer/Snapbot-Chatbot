@@ -1,9 +1,18 @@
 import { after } from "next/server";
 
 import type { ChatPostprocessPayload } from "@/lib/chat/answer";
+import {
+  parsePreparedAssistantSettings,
+  type EffectiveAssistantSettings,
+} from "@/lib/chat/assistant-settings";
 import { processQueuedChatPostprocess } from "@/lib/chat/postprocess-worker";
 import { decrypt } from "@/lib/crypto/encrypt";
+import {
+  localChatModel,
+  localGeminiCredential,
+} from "@/lib/providers/local-dev";
 import { ProviderError } from "@/lib/providers/provider-error";
+import { parseContactPreference } from "@/lib/qualification/contact-preference";
 import type { ConversationState } from "@/lib/qualification/conversation-state";
 import {
   EMPTY_CONVERSATION_MEMORY,
@@ -27,13 +36,12 @@ export type ChatPreparationTimings = {
 export type ChatRuntimeContext = {
   requestId: string;
   reservationStatus: "created" | "existing";
-  billingUserId: string;
-  period: string;
   chatModel: string;
   geminiApiKey: string;
   knowledgeRevision: number;
   conversationState: ConversationState;
   conversationMemory: ConversationMemory;
+  assistantSettings: EffectiveAssistantSettings;
   widgetKeyVersion: number;
   timings: ChatPreparationTimings;
 };
@@ -45,13 +53,13 @@ type PreparePayload = {
   retryAfterSeconds?: number;
   requestId?: string;
   reservationStatus?: "created" | "existing";
-  billingUserId?: string;
-  period?: string;
   chatModel?: string;
   encryptedGeminiKey?: string | null;
   knowledgeRevision?: number;
-  conversationState?: ConversationState;
+  /** The dashboard RPCs send `{}`; see conversationStateFrom. */
+  conversationState?: Partial<ConversationState>;
   conversationMemory?: ConversationMemory;
+  assistantSettings?: unknown;
   widgetKeyVersion?: number;
   timings?: ChatPreparationTimings;
 };
@@ -84,7 +92,29 @@ function preparationStatus(payload: PreparePayload): number {
   ) return 401;
   if (payload.reason === "origin_not_allowed") return 403;
   if (payload.reason === "invalid_request") return 400;
-  return 402;
+  if (payload.reason === "not_member") return 403;
+  // Maintenance, a missing provider key or anything else: try again later.
+  return 503;
+}
+
+/**
+ * A complete conversation state. The dashboard RPCs send `{}` (there is no
+ * visitor), so every missing field, including the contact preference, gets
+ * its default here rather than being undefined further down the pipeline.
+ */
+export function conversationStateFrom(
+  value?: Partial<ConversationState> | null
+): ConversationState {
+  return {
+    visitorId: null,
+    profile: null,
+    pendingIntent: null,
+    conversationLanguage: null,
+    conversationStage: null,
+    qualificationIgnoredCount: 0,
+    ...value,
+    contactPreference: parseContactPreference(value?.contactPreference),
+  };
 }
 
 function runtimeFromPayload(
@@ -99,8 +129,6 @@ function runtimeFromPayload(
     );
   }
   if (
-    !payload.billingUserId ||
-    !payload.period ||
     !payload.chatModel ||
     !payload.encryptedGeminiKey ||
     !payload.reservationStatus
@@ -114,24 +142,42 @@ function runtimeFromPayload(
   return {
     requestId: payload.requestId ?? requestId,
     reservationStatus: payload.reservationStatus,
-    billingUserId: payload.billingUserId,
-    period: payload.period,
-    chatModel: payload.chatModel,
-    geminiApiKey: decrypt(payload.encryptedGeminiKey),
+    chatModel: localChatModel() ?? payload.chatModel,
+    geminiApiKey: localGeminiCredential() ?? decrypt(payload.encryptedGeminiKey),
     knowledgeRevision: payload.knowledgeRevision ?? 1,
-    conversationState: payload.conversationState ?? {
-      visitorId: null,
-      profile: null,
-      pendingIntent: null,
-      conversationLanguage: null,
-      conversationStage: null,
-      qualificationIgnoredCount: 0,
-      contactPreference: { email: "unknown", phone: "unknown", whatsapp: "unknown", noContact: false },
-    },
+    conversationState: conversationStateFrom(payload.conversationState),
     conversationMemory: parseConversationMemory(payload.conversationMemory ?? EMPTY_CONVERSATION_MEMORY),
+    // Absent before the settings migration is applied; defaults match today's behaviour.
+    assistantSettings: parsePreparedAssistantSettings(payload.assistantSettings),
     widgetKeyVersion: payload.widgetKeyVersion ?? 1,
     timings: payload.timings ?? {},
   };
+}
+
+/**
+ * Once the prepare RPC has reserved usage, a failure while building the
+ * runtime (no key, a key that won't decrypt, a bad payload) releases the
+ * reservation now instead of leaving it to expiry recovery. An "existing"
+ * reservation belongs to an earlier attempt with this request ID, so it is
+ * left alone; release_chat_request never refunds a completed request.
+ */
+async function materializeRuntime(
+  payload: PreparePayload,
+  requestId: string
+): Promise<ChatRuntimeContext> {
+  try {
+    return runtimeFromPayload(payload, requestId);
+  } catch (error) {
+    if (payload.authorized && payload.allowed && payload.reservationStatus !== "existing") {
+      await releaseChatRequest(
+        payload.requestId ?? requestId,
+        "runtime_preparation_failed"
+      ).catch((releaseError) => {
+        console.error("Failed to release chat reservation", requestId, releaseError);
+      });
+    }
+    throw error;
+  }
 }
 
 export async function prepareWidgetChat(input: {
@@ -164,7 +210,7 @@ export async function prepareWidgetChat(input: {
     p_session_limit: Number(process.env.API_RATE_LIMIT_SESSION_CHAT_PER_MIN ?? 10),
   });
   if (error) throw new Error(error.message);
-  return runtimeFromPayload(parsePreparedWidgetChat(data), input.requestId);
+  return materializeRuntime(parsePreparedWidgetChat(data), input.requestId);
 }
 
 export async function prepareDashboardChat(input: {
@@ -182,7 +228,7 @@ export async function prepareDashboardChat(input: {
   if (input.dashboardSessionId) args.p_dashboard_session_id = input.dashboardSessionId;
   const { data, error } = await callAdminRpc("prepare_dashboard_chat", args);
   if (error) throw new Error(error.message);
-  return runtimeFromPayload(parsePreparedWidgetChat(data), input.requestId);
+  return materializeRuntime(parsePreparedWidgetChat(data), input.requestId);
 }
 
 export async function completeChatRequest(input: {
@@ -190,6 +236,8 @@ export async function completeChatRequest(input: {
   response: ChatResponse;
   state: ConversationState | null;
   postprocess: ChatPostprocessPayload;
+  /** The reply asked for contact details; remembered so the chat asks only once. */
+  contactAsk?: boolean;
 }): Promise<{ completed: boolean; idempotent?: boolean; queueMessageId?: number }> {
   const payload: ChatPostprocessPayload = {
     ...input.postprocess,
@@ -206,6 +254,7 @@ export async function completeChatRequest(input: {
       question: payload.question,
       answer: input.response.answer,
       citations: toPublicChatCitations(input.response.citations),
+      contactAsk: input.contactAsk,
     }),
   });
   if (error) throw new Error(error.message);

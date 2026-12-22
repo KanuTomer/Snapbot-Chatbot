@@ -12,7 +12,7 @@ select jsonb_build_object(
        and not c.relrowsecurity
   ),
   'synthetic_organizations', (
-    select count(*) from public.organizations where slug = 'litmustest-synthetic'
+    select count(*) from public.organizations where slug = 'acme-hiring'
   ),
   'synthetic_pages', (
     select count(*)
@@ -169,29 +169,6 @@ select jsonb_build_object(
   'authenticated_can_read_dashboard_chat_sessions', has_table_privilege(
     'authenticated', 'public.dashboard_chat_sessions', 'SELECT'
   ),
-  'authenticated_can_insert_organization_members', has_table_privilege(
-    'authenticated', 'public.organization_members', 'INSERT'
-  ),
-  'unsafe_organization_self_join_policy_exists', exists (
-    select 1
-      from pg_catalog.pg_policies
-     where schemaname = 'public'
-       and tablename = 'organization_members'
-       and policyname = 'Authenticated users can join as member'
-  ),
-  'authenticated_can_update_organization_members', has_table_privilege(
-    'authenticated', 'public.organization_members', 'UPDATE'
-  ),
-  'authenticated_can_delete_organization_members', has_table_privilege(
-    'authenticated', 'public.organization_members', 'DELETE'
-  ),
-  'browser_member_mutation_policies', (
-    select count(*)
-      from pg_catalog.pg_policies
-     where schemaname = 'public'
-       and tablename = 'organization_members'
-       and cmd in ('INSERT', 'UPDATE', 'DELETE', 'ALL')
-  ),
   'authenticated_can_insert_organizations', has_table_privilege(
     'authenticated', 'public.organizations', 'INSERT'
   ),
@@ -335,9 +312,6 @@ select jsonb_build_object(
     'private.refund_expired_chat_reservations_global(integer)',
     'EXECUTE'
   ),
-  'service_can_use_legacy_usage_rpc', has_function_privilege(
-    'service_role', 'public.record_chat_usage(uuid,uuid,uuid,text,numeric)', 'EXECUTE'
-  ),
   'old_prepare_signature_exists', (
     to_regprocedure('public.prepare_widget_chat(uuid,text,uuid,integer)') is not null
   ),
@@ -404,5 +378,71 @@ select jsonb_build_object(
   ),
   'service_can_get_widget_config', has_function_privilege(
     'service_role', 'public.get_widget_public_config(uuid,text)', 'EXECUTE'
+  ),
+  'platform_assistant_settings_rows', (
+    select count(*) from public.platform_assistant_settings
+  ),
+  'anon_can_read_platform_assistant_settings', has_table_privilege(
+    'anon', 'public.platform_assistant_settings', 'SELECT'
+  ),
+  'anon_can_read_org_assistant_settings', has_table_privilege(
+    'anon', 'public.organization_assistant_settings', 'SELECT'
+  ),
+  'authenticated_can_load_assistant_settings', has_function_privilege(
+    'authenticated', 'private.load_assistant_settings(uuid)', 'EXECUTE'
+  ),
+  'authenticated_can_prepare_widget_chat_with_memory', has_function_privilege(
+    'authenticated',
+    'private.prepare_widget_chat_with_memory(uuid,uuid,text,text,integer,uuid,uuid,text,text,integer,integer,integer)',
+    'EXECUTE'
+  ),
+  'authenticated_can_prepare_dashboard_chat_base', has_function_privilege(
+    'authenticated', 'private.prepare_dashboard_chat_base(uuid,uuid,uuid,integer)', 'EXECUTE'
+  ),
+  'platform_assistant_extended_columns', (
+    select count(*) from information_schema.columns
+     where table_schema = 'public'
+       and table_name = 'platform_assistant_settings'
+       and column_name in (
+         'persona', 'messages', 'buying_intent_terms', 'contact_ask_skip_first_reply',
+         'contact_ask_max_per_chat', 'retrieval_chunk_limit', 'retrieval_similarity_threshold'
+       )
+  ),
+  'org_assistant_extended_columns', (
+    select count(*) from information_schema.columns
+     where table_schema = 'public'
+       and table_name = 'organization_assistant_settings'
+       and column_name in ('persona', 'messages')
+  ),
+  -- True until an admin edits these settings.
+  'platform_assistant_new_columns_at_defaults', (
+    select persona is null and messages = '{}'::jsonb and buying_intent_terms is null
+       and contact_ask_skip_first_reply and contact_ask_max_per_chat = 1
+       and retrieval_chunk_limit = 5 and retrieval_similarity_threshold = 0.50
+      from public.platform_assistant_settings
+  ),
+  'anon_can_read_platform_assistant_messages', has_column_privilege(
+    'anon', 'public.platform_assistant_settings', 'messages', 'SELECT'
+  ),
+  'anon_can_read_org_assistant_messages', has_column_privilege(
+    'anon', 'public.organization_assistant_settings', 'messages', 'SELECT'
+  ),
+  'widget_open_animation_column', exists (
+    select 1 from information_schema.columns
+     where table_schema = 'public'
+       and table_name = 'widget_settings'
+       and column_name = 'open_animation'
+  ),
+  'lead_status_allows_whatsapp_initiated_only', (
+    select pg_get_constraintdef(oid) like '%whatsapp_initiated%'
+       and pg_get_constraintdef(oid) not like '%whatsapp_sent%'
+      from pg_constraint
+     where conname = 'visitor_profiles_lead_status_check'
+  ),
+  'org_contact_control_columns', (
+    select count(*) from information_schema.columns
+     where table_schema = 'public'
+       and table_name = 'organization_assistant_settings'
+       and column_name in ('primary_whatsapp', 'extra_contacts', 'contact_source')
   )
 ) as verification;

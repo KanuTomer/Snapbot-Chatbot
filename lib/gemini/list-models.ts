@@ -1,3 +1,8 @@
+import { createHash } from "node:crypto";
+
+import { createGenAIClient } from "@/lib/gemini/genai-client";
+import { FALLBACK_MODEL } from "@/lib/system/default-ai-model";
+
 export type GeminiModelOption = {
   id: string;
   displayName: string;
@@ -69,6 +74,63 @@ export async function listGeminiGenerativeModels(
 
   modelListCache = {
     key: apiKey,
+    models,
+    expires: Date.now() + CACHE_TTL_MS,
+  };
+
+  return models;
+}
+
+/**
+ * Models offered when Vertex's publisher-model listing is unavailable. The
+ * Vertex catalog lists only a subset of Gemini models through this API.
+ */
+export const VERTEX_FALLBACK_MODELS: GeminiModelOption[] = [
+  { id: FALLBACK_MODEL, displayName: "Gemini 3.1 Flash-Lite" },
+];
+
+export function normalizeVertexModelId(name: string): string {
+  return name.replace(/^(publishers\/google\/)?models\//, "");
+}
+
+/** Lists Gemini chat models available to a Vertex AI service account. */
+export async function listVertexGenerativeModels(
+  credential: string
+): Promise<GeminiModelOption[]> {
+  const cacheKey = `vertex:${createHash("sha256").update(credential).digest("hex")}`;
+  if (
+    modelListCache &&
+    modelListCache.key === cacheKey &&
+    Date.now() < modelListCache.expires
+  ) {
+    return modelListCache.models;
+  }
+
+  const byId = new Map<string, GeminiModelOption>(
+    VERTEX_FALLBACK_MODELS.map((model) => [model.id, model])
+  );
+
+  try {
+    const pager = await createGenAIClient(credential).models.list({
+      config: { queryBase: true, pageSize: 100 },
+    });
+    for await (const model of pager) {
+      if (!model.name) continue;
+      const id = normalizeVertexModelId(model.name);
+      if (!id.startsWith("gemini") || id.includes("embedding")) continue;
+      byId.set(id, { id, displayName: model.displayName ?? id });
+    }
+  } catch {
+    // Listing needs extra permissions; the fallback list still lets the
+    // admin pick the configured model.
+  }
+
+  const models = [...byId.values()].sort((a, b) =>
+    a.displayName.localeCompare(b.displayName)
+  );
+
+  modelListCache = {
+    key: cacheKey,
     models,
     expires: Date.now() + CACHE_TTL_MS,
   };

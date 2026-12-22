@@ -1,31 +1,27 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import {
   BookOpen,
-  Building2,
-  Calendar,
-  Globe,
-  HelpCircle,
-  MapPin,
-  MessageSquare,
+  CheckCircle2,
+  ChevronRight,
+  CircleDashed,
+  CircleDollarSign,
   MessagesSquare,
-  Palette,
-  Sparkles,
 } from "lucide-react";
 
-import { getFaqSets } from "@/lib/actions/faq";
-import { getImportJobs } from "@/lib/actions/import";
-import { getKnowledgePages } from "@/lib/actions/knowledge";
+import { getWidgetLastSeen } from "@/lib/actions/integration";
 import { getOrganizationById } from "@/lib/actions/organization";
-import { orgKnowledgeHref } from "@/lib/knowledge/org-knowledge-href";
 import { getOrganizationWidgetKey } from "@/lib/actions/widget";
-import { FeatureTile } from "@/components/layout/feature-tile";
+import { formatUsd, getOrgSpendSummary } from "@/lib/ai-usage/spend";
+import { getOrgAssistantSettings } from "@/lib/assistant/settings-store";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { getWidgetSettings } from "@/lib/widget/config";
 import { PageHeader } from "@/components/layout/page-header";
 import { StatCard } from "@/components/layout/stat-card";
 import { FadeIn } from "@/components/motion/fade-in";
-import { WidgetEmbedCard } from "@/components/widget/widget-embed-card";
 import { RagStatsCard } from "@/components/rag/rag-stats-card";
+import { Badge } from "@/components/ui/badge";
 import {
   Card,
   CardContent,
@@ -33,237 +29,189 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Separator } from "@/components/ui/separator";
-import { createClient } from "@/lib/supabase/server";
 
 type OrganizationPageProps = {
   params: Promise<{ orgId: string }>;
 };
 
-const roleLabels = {
-  owner: "Owner",
-  admin: "Admin",
-  member: "Member",
-} as const;
+const LIVE_WITHIN_MS = 7 * 24 * 60 * 60 * 1000;
 
-export async function generateMetadata({
-  params,
-}: OrganizationPageProps): Promise<Metadata> {
+const istDateTime = new Intl.DateTimeFormat("en-IN", {
+  timeZone: "Asia/Kolkata",
+  day: "numeric",
+  month: "short",
+  hour: "numeric",
+  minute: "2-digit",
+});
+
+export async function generateMetadata({ params }: OrganizationPageProps): Promise<Metadata> {
   const { orgId } = await params;
   const organization = await getOrganizationById(orgId);
-
   return {
-    title: organization?.name ?? "Organization",
-    description: organization
-      ? `Manage ${organization.name}`
-      : "Organization details",
+    title: organization?.name ?? "Project",
+    description: organization ? `Overview of ${organization.name}` : "Project overview",
   };
 }
+
+/** Widget chats and knowledge size, counted with the service role after the access check. */
+async function getCounts(orgId: string) {
+  const admin = createAdminClient();
+  const since = new Date(Date.now() - LIVE_WITHIN_MS).toISOString();
+  const [chats, jobs] = await Promise.all([
+    admin
+      .from("chat_request_reservations")
+      .select("request_id", { count: "exact", head: true })
+      .eq("organization_id", orgId)
+      .eq("surface", "widget")
+      .eq("status", "completed")
+      .gte("created_at", since),
+    admin.from("import_jobs").select("id").eq("organization_id", orgId),
+  ]);
+  const jobIds = (jobs.data ?? []).map((job) => job.id);
+  const pages = jobIds.length
+    ? await admin
+        .from("imported_pages")
+        .select("id", { count: "exact", head: true })
+        .in("import_job_id", jobIds)
+    : { count: 0 };
+  return { chats7d: chats.count ?? 0, pages: pages.count ?? 0 };
+}
+
+/** Whether the widget loaded on an approved site within the last week. */
+function seenRecently(iso: string): boolean {
+  return Date.now() - new Date(iso).getTime() < LIVE_WITHIN_MS;
+}
+
+type Step = { done: boolean; label: string; detail: string; href: string };
 
 export default async function OrganizationPage({ params }: OrganizationPageProps) {
   const { orgId } = await params;
   const organization = await getOrganizationById(orgId);
+  if (!organization) notFound();
 
-  if (!organization) {
-    const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) {
-      redirect(
-        `/login?redirectTo=${encodeURIComponent(`/organizations/${orgId}`)}`
-      );
-    }
-    notFound();
-  }
-
-  const [widgetKey, pages, jobs, faqSets] = await Promise.all([
+  const base = `/organizations/${orgId}`;
+  const [counts, widgetKey, widgetSettings, lastSeen, assistant, spend] = await Promise.all([
+    getCounts(orgId),
     getOrganizationWidgetKey(orgId),
-    getKnowledgePages(orgId),
-    getImportJobs(orgId),
-    getFaqSets(orgId),
+    getWidgetSettings(orgId),
+    getWidgetLastSeen(orgId),
+    getOrgAssistantSettings(orgId),
+    getOrgSpendSummary(orgId),
   ]);
 
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
-  const canManageWidget =
-    organization.role === "owner" || organization.role === "admin";
-  const publishedFaqs = faqSets.filter((set) => set.status === "published").length;
-  const totalPages = pages.length;
-  const completedImports = jobs.filter((j) => j.status === "completed").length;
+  const latestSeen = lastSeen[0] ?? null;
+  const live = latestSeen !== null && seenRecently(latestSeen.lastSeenAt);
+  const addresses = widgetSettings.approvedOrigins.length;
+  const tracking = spend.runningSince !== null;
 
-  const createdDate = new Date(organization.created_at).toLocaleDateString(
-    "en-US",
-    { year: "numeric", month: "long", day: "numeric" }
-  );
+  const steps: Step[] = [
+    {
+      done: counts.pages > 0,
+      label: "Add knowledge",
+      detail: counts.pages > 0 ? `${counts.pages} pages imported` : "Import your website or files",
+      href: `${base}/imports`,
+    },
+    {
+      done: Boolean(assistant.businessDescription?.trim()),
+      label: "Describe the business",
+      detail: assistant.businessDescription?.trim()
+        ? "Business details set"
+        : "Tell the assistant what the business does",
+      href: `${base}/assistant`,
+    },
+    {
+      done: Boolean(widgetKey) && addresses > 0,
+      label: "Add the website address",
+      detail: addresses === 0
+        ? "The widget only loads on approved addresses"
+        : !widgetKey
+          ? "Create the Site ID on the Install page"
+          : `${addresses} address${addresses === 1 ? "" : "es"} approved`,
+      href: `${base}/integration`,
+    },
+    {
+      done: latestSeen !== null,
+      label: "Install and verify",
+      detail: latestSeen
+        ? `Last seen ${istDateTime.format(new Date(latestSeen.lastSeenAt))} IST`
+        : "Add the install code to the site, then open it once",
+      href: `${base}/integration`,
+    },
+    {
+      done: spend.windowCount > 0,
+      label: "Start AI spend tracking",
+      detail: tracking ? "Tracking" : spend.windowCount > 0 ? "Paused" : "Start when billing for this client begins",
+      href: `${base}/spend`,
+    },
+  ];
+  const remaining = steps.filter((step) => !step.done).length;
 
   return (
     <FadeIn className="space-y-6">
       <PageHeader
         title={organization.name}
-        description={`/${organization.slug}`}
-        backHref="/organizations"
-        breadcrumbs={[
-          { label: "Organizations", href: "/organizations" },
-          { label: organization.name },
-        ]}
+        description="Overview"
+        breadcrumbs={[{ label: "Projects", href: "/organizations" }, { label: organization.name }]}
         actions={
-          <div className="flex items-center gap-2">
-            {canManageWidget && (
-              <div className="flex items-center gap-2">
-                <Link
-                  href={`/organizations/${orgId}/team`}
-                  className="inline-flex items-center rounded-lg border px-4 py-2 text-sm font-medium transition-all hover:bg-muted hover:shadow-sm"
-                >
-                  👥 Manage Team
-                </Link>
-
-                <Link
-                  href={`/organizations/${orgId}/settings`}
-                  className="inline-flex items-center rounded-lg border px-4 py-2 text-sm font-medium transition-all hover:bg-muted hover:shadow-sm"
-                >
-                  ⚙️ Settings
-                </Link>
-              </div>
-              )}
-            </div>
+          live ? (
+            <Badge variant="secondary">Widget live</Badge>
+          ) : (
+            <Badge variant="outline">{latestSeen ? "Widget not seen this week" : "Widget not installed"}</Badge>
+          )
         }
       />
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label="Pages" value={totalPages} icon={BookOpen} />
-        <StatCard label="Imports" value={completedImports} icon={Globe} />
-        <StatCard label="FAQ sets" value={faqSets.length} icon={HelpCircle} />
+      <div className="grid gap-3 sm:grid-cols-3">
         <StatCard
-          label="Published FAQs"
-          value={publishedFaqs}
-          description={widgetKey ? "Widget active" : "No widget key"}
-          icon={Palette}
+          label="Widget chats"
+          value={counts.chats7d}
+          description="Last 7 days"
+          icon={MessagesSquare}
+        />
+        <StatCard
+          label="Knowledge"
+          value={`${counts.pages} pages`}
+          description="Imported and searchable"
+          icon={BookOpen}
+        />
+        <StatCard
+          label="AI spend"
+          value={tracking ? formatUsd(spend.currentWindowUsd) : "Not tracking"}
+          description={tracking ? "Current tracking period" : `${formatUsd(spend.trackedUsd)} tracked in total`}
+          icon={CircleDollarSign}
         />
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <FeatureTile
-          href={`/organizations/${orgId}/imports`}
-          icon={Globe}
-          title="Website imports"
-          description="Import content by entering a website URL or uploading files."
-          metric={`${jobs.length} job${jobs.length !== 1 ? "s" : ""}`}
-          ctaLabel="Import"
-        />
-        <FeatureTile
-          href={orgKnowledgeHref(orgId)}
-          icon={BookOpen}
-          title="Knowledge base"
-          description="Search, browse, and manage imported pages"
-          metric={`${totalPages} page${totalPages !== 1 ? "s" : ""}`}
-          ctaLabel="Browse"
-        />
-        <FeatureTile
-          href={`/organizations/${orgId}/faqs`}
-          icon={HelpCircle}
-          title="FAQs"
-          description="Generate and publish FAQs from imported content"
-          metric={`${faqSets.length} set${faqSets.length !== 1 ? "s" : ""}`}
-          ctaLabel="Manage"
-        />
-        <FeatureTile
-          href={`/organizations/${orgId}/widget`}
-          icon={Palette}
-          title="Widget settings"
-          description="Theme, icon, chat model, and live preview"
-          metric={widgetKey ? "Configured" : "Not set"}
-          ctaLabel="Customize"
-        />
-        <FeatureTile
-          href={`/organizations/${orgId}/chat`}
-          icon={MessageSquare}
-          title="Chat tester"
-          description="Test RAG answers before embedding the widget"
-          metric="Live API"
-          ctaLabel="Try chat"
-        />
-        <FeatureTile
-          href={`/organizations/${orgId}/analytics`}
-          icon={MapPin}
-          title="Visitor analytics"
-          description="Top countries, cities, and geo heatmap data"
-          metric="Geo insights"
-          ctaLabel="View"
-        />
-        <FeatureTile
-          href={`/organizations/${orgId}/conversations`}
-          icon={MessagesSquare}
-          title="Conversations"
-          description="Search and review visitor's conversations instantly."
-          metric="Chat history"
-          ctaLabel="Open"
-        />
-        <FeatureTile
-          href={`/organizations/${orgId}/analytics/qualification`}
-          icon={Sparkles}
-          title="Lead intelligence"
-          description="Intent, sentiment, score, and qualification analytics"
-          metric="AI insights"
-          ctaLabel="Explore"
-        />
-      </div>
+      <Card>
+        <CardHeader>
+          <CardTitle>Setup</CardTitle>
+          <CardDescription>
+            {remaining === 0
+              ? "Everything is set up."
+              : `${remaining} step${remaining === 1 ? "" : "s"} left before this chatbot is fully live.`}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="divide-y">
+          {steps.map((step) => (
+            <Link
+              key={step.label}
+              href={step.href}
+              className="flex items-center gap-3 py-2.5 text-sm transition-colors first:pt-0 last:pb-0 hover:text-foreground"
+            >
+              {step.done ? (
+                <CheckCircle2 className="size-4 shrink-0 text-green-600 dark:text-green-500" />
+              ) : (
+                <CircleDashed className="size-4 shrink-0 text-muted-foreground" />
+              )}
+              <span className="flex-1 font-medium">{step.label}</span>
+              <span className="hidden text-muted-foreground sm:inline">{step.detail}</span>
+              <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+            </Link>
+          ))}
+        </CardContent>
+      </Card>
 
       <RagStatsCard orgId={orgId} />
-
-      <WidgetEmbedCard
-        orgId={orgId}
-        widgetKey={widgetKey}
-        appUrl={appUrl}
-        canManage={canManageWidget}
-      />
-
-      <div className="grid gap-4 md:grid-cols-2">
-        <Card size="sm">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-sm">
-              <Building2 className="size-4" />
-              Organization details
-            </CardTitle>
-            <CardDescription>Basic information about this organization</CardDescription>
-          </CardHeader>
-          <Separator />
-          <CardContent className="space-y-3 pt-4 text-sm">
-            <div>
-              <p className="text-xs font-medium text-muted-foreground">Name</p>
-              <p>{organization.name}</p>
-            </div>
-            <div>
-              <p className="text-xs font-medium text-muted-foreground">Slug</p>
-              <p className="font-mono">{organization.slug}</p>
-            </div>
-            <div className="flex items-center gap-2 text-muted-foreground">
-              <Calendar className="size-3.5" />
-              <span className="text-xs">Created {createdDate}</span>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card size="sm">
-          <CardHeader>
-            <CardTitle className="text-sm">Your access</CardTitle>
-            <CardDescription>
-              Your role and permissions in this organization
-            </CardDescription>
-          </CardHeader>
-          <Separator />
-          <CardContent className="pt-4">
-            <p className="text-2xl font-semibold">{roleLabels[organization.role]}</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {organization.role === "owner" &&
-                "You have full control. Manage team, settings, and all features."}
-              {organization.role === "admin" &&
-                "You can manage team members and organization settings."}
-              {organization.role === "member" &&
-                "You have standard access to this organization."}
-            </p>
-          </CardContent>
-        </Card>
-      </div>
     </FadeIn>
   );
 }

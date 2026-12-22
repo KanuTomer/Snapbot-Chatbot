@@ -1,7 +1,12 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-import { isByokGeminiPlan } from "@/lib/billing/byok";
+import {
+  getStaffRole,
+  isSignUpPath,
+  isStaffExemptPath,
+  type StaffRole,
+} from "@/lib/auth/staff";
 import { supabasePublishableKey, supabaseUrl } from "@/lib/supabase/env";
 import type { Database } from "@/types/database";
 
@@ -9,43 +14,32 @@ const PROTECTED_PREFIXES = [
   "/dashboard",
   "/organizations",
   "/knowledge",
-  "/billing",
   "/settings",
-  "/onboarding",
 ];
 
-const BYOK_EXEMPT_PREFIXES = [
-  "/onboarding",
-  "/billing",
-  "/settings/api-keys",
-];
-
-async function userNeedsByokSetup(
-  supabase: ReturnType<typeof createServerClient<Database>>,
-  userId: string
-): Promise<boolean> {
-  const { data: sub } = await supabase
-    .from("subscriptions")
-    .select("plan:plans(allow_custom_api, allow_managed_api)")
-    .eq("user_id", userId)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  const plan = Array.isArray(sub?.plan) ? sub.plan[0] : sub?.plan;
-  if (!plan || !isByokGeminiPlan(plan)) return false;
-
-  const { data: keys } = await supabase
-    .from("user_api_keys")
-    .select("provider")
-    .eq("user_id", userId)
-    .eq("provider", "gemini")
-    .eq("active", true);
-
-  return (keys?.length ?? 0) === 0;
+/** Redirect, keeping any auth cookies set on the pass-through response. */
+function redirectWithCookies(
+  request: NextRequest,
+  from: NextResponse,
+  pathname: string
+): NextResponse {
+  const url = request.nextUrl.clone();
+  url.pathname = pathname;
+  url.search = "";
+  const response = NextResponse.redirect(url);
+  from.cookies.getAll().forEach((cookie) => response.cookies.set(cookie));
+  return response;
 }
 
 export async function updateSession(request: NextRequest) {
+  // Accounts are invite-only; old sign-up links go to sign-in.
+  if (isSignUpPath(request.nextUrl.pathname)) {
+    const url = request.nextUrl.clone();
+    url.pathname = "/login";
+    url.search = "";
+    return NextResponse.redirect(url);
+  }
+
   let supabaseResponse = NextResponse.next({ request });
 
   const supabase = createServerClient<Database>(
@@ -78,9 +72,25 @@ export async function updateSession(request: NextRequest) {
     pathname.startsWith(prefix)
   );
   const isAuthRoute =
-    pathname.startsWith("/login") ||
-    pathname.startsWith("/register") ||
-    pathname.startsWith("/forgot-password");
+    pathname.startsWith("/login") || pathname.startsWith("/forgot-password");
+
+  // Only people on the staff list may use SnapBot. Anyone else who is signed
+  // in (a stray account, or someone disabled) is signed out and told why.
+  let staffRole: StaffRole | null = null;
+  if (user && !isStaffExemptPath(pathname)) {
+    staffRole = await getStaffRole(supabase);
+    if (!staffRole) {
+      await supabase.auth.signOut({ scope: "local" });
+      if (pathname.startsWith("/api/")) {
+        const response = NextResponse.json({ error: "No access" }, { status: 403 });
+        supabaseResponse.cookies
+          .getAll()
+          .forEach((cookie) => response.cookies.set(cookie));
+        return response;
+      }
+      return redirectWithCookies(request, supabaseResponse, "/no-access");
+    }
+  }
 
   if (!user && isProtected) {
     const url = request.nextUrl.clone();
@@ -95,31 +105,6 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  if (user && isProtected) {
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("suspended_at")
-      .eq("id", user.id)
-      .maybeSingle();
-
-    if (profile?.suspended_at && !pathname.startsWith("/billing")) {
-      const url = request.nextUrl.clone();
-      url.pathname = "/billing";
-      url.searchParams.set("error", "suspended");
-      return NextResponse.redirect(url);
-    }
-
-    const byokExempt = BYOK_EXEMPT_PREFIXES.some((prefix) =>
-      pathname.startsWith(prefix)
-    );
-
-    if (!byokExempt && (await userNeedsByokSetup(supabase, user.id))) {
-      const url = request.nextUrl.clone();
-      url.pathname = "/onboarding/api-keys";
-      return NextResponse.redirect(url);
-    }
-  }
-
   if (pathname.startsWith("/admin")) {
     if (!user) {
       const url = request.nextUrl.clone();
@@ -128,13 +113,7 @@ export async function updateSession(request: NextRequest) {
       return NextResponse.redirect(url);
     }
 
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("platform_role")
-      .eq("id", user.id)
-      .maybeSingle();
-
-    if (profile?.platform_role !== "admin") {
+    if (staffRole !== "admin") {
       const url = request.nextUrl.clone();
       url.pathname = "/dashboard";
       return NextResponse.redirect(url);

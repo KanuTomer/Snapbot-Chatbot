@@ -4,7 +4,6 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Globe } from "lucide-react";
 
-import { useUsageLimitModal } from "@/components/billing/use-usage-limit-modal";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,7 +15,6 @@ type WebsiteImportFormProps = {
 
 export function WebsiteImportForm({ orgId }: WebsiteImportFormProps) {
   const router = useRouter();
-  const { modal, handleApiResponse } = useUsageLimitModal();
   const [url, setUrl] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -33,9 +31,6 @@ export function WebsiteImportForm({ orgId }: WebsiteImportFormProps) {
         body: JSON.stringify({ url }),
       });
 
-      if (await handleApiResponse(response)) {
-        return;
-      }
 
       const data = await response.json();
 
@@ -55,7 +50,6 @@ export function WebsiteImportForm({ orgId }: WebsiteImportFormProps) {
 
   return (
     <>
-      {modal}
       <form onSubmit={handleSubmit} className="space-y-4">
       {error && (
         <Alert variant="destructive">

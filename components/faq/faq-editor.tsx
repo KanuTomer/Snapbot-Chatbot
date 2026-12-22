@@ -3,18 +3,18 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  ArrowDown,
-  ArrowUp,
   Check,
   Plus,
   Save,
   Trash2,
+  Star,
 } from "lucide-react";
 
 import { FaqStatusBadge } from "@/components/faq/faq-status-badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Card,
   CardContent,
@@ -69,6 +69,8 @@ function FaqEditorState({ orgId, faqSet, initialFaqs }: FaqEditorProps) {
   const [newQuestion, setNewQuestion] = useState("");
   const [newAnswer, setNewAnswer] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [confirmingPublish, setConfirmingPublish] = useState(false);
+  const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null);
 
   const isGenerating =
     faqSet.generation_status === "pending" ||
@@ -181,8 +183,6 @@ function FaqEditorState({ orgId, faqSet, initialFaqs }: FaqEditorProps) {
   }
 
   async function deleteFaq(faqId: string) {
-    if (!confirm("Delete this FAQ?")) return;
-
     const response = await fetch(
       `/api/organizations/${orgId}/faqs/${faqSet.id}/faqs/${faqId}`,
       { method: "DELETE" }
@@ -294,13 +294,6 @@ function FaqEditorState({ orgId, faqSet, initialFaqs }: FaqEditorProps) {
   }
 
   async function handlePublish() {
-    if (
-      !confirm(
-        "Publish these FAQs? The top 3 will appear as suggested questions in the chat widget."
-      )
-    ) {
-      return;
-    }
 
     setPublishing(true);
     setError(null);
@@ -341,7 +334,7 @@ function FaqEditorState({ orgId, faqSet, initialFaqs }: FaqEditorProps) {
       <Card>
         <CardContent className="flex flex-col items-center justify-center py-16 text-center">
           <div className="mb-4 size-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-          <p className="font-medium">Generating 50 FAQs with Gemini Flash...</p>
+          <p className="font-medium">Generating FAQs with Gemini...</p>
           <p className="mt-1 text-sm text-muted-foreground">
             This may take a minute. The page will update automatically.
           </p>
@@ -352,7 +345,7 @@ function FaqEditorState({ orgId, faqSet, initialFaqs }: FaqEditorProps) {
 
   return (
     <div className="space-y-6">
-      <div className="sticky top-14 z-40 -mx-4 border-b bg-background/95 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/60 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
+      <div className="sticky top-12 z-30 md:top-0 -mx-4 border-b bg-background/95 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/60 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap items-center gap-3">
             <FaqStatusBadge
@@ -375,7 +368,7 @@ function FaqEditorState({ orgId, faqSet, initialFaqs }: FaqEditorProps) {
               </Button>
             )}
             {canEdit && faqSet.status === "draft" && faqs.length > 0 && (
-              <Button size="sm" onClick={handlePublish} disabled={publishing}>
+              <Button size="sm" onClick={() => setConfirmingPublish(true)} disabled={publishing}>
                 <Check className="size-4" />
                 {publishing ? "Publishing..." : "Publish FAQs"}
               </Button>
@@ -442,6 +435,11 @@ function FaqEditorState({ orgId, faqSet, initialFaqs }: FaqEditorProps) {
         </Card>
       ) : (
         <div className="space-y-3">
+          <p className="text-sm text-muted-foreground">
+            The first {WIDGET_SLOTS} FAQs appear as suggested questions in the chat (questions up to{" "}
+            {WIDGET_QUESTION_MAX} characters). Use <span className="font-medium">Show in chat</span>{" "}
+            to swap one in, or pick a position.
+          </p>
           {faqs.map((faq, index) => {
             const current = getEdited(faq);
             const isWidgetSlot = index < WIDGET_SLOTS;
@@ -451,9 +449,9 @@ function FaqEditorState({ orgId, faqSet, initialFaqs }: FaqEditorProps) {
                 <CardHeader className="flex flex-row items-center justify-between space-y-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <CardTitle className="text-base">FAQ {index + 1}</CardTitle>
-                    {isWidgetSlot && faqSet.status === "published" && (
+                    {isWidgetSlot && (
                       <Badge variant="secondary">
-                        Shown in widget (max {WIDGET_QUESTION_MAX} chars)
+                        {faqSet.status === "published" ? "Shown in chat" : "Will show in chat"}
                       </Badge>
                     )}
                   </div>
@@ -461,22 +459,38 @@ function FaqEditorState({ orgId, faqSet, initialFaqs }: FaqEditorProps) {
                     <div className="flex items-center gap-1">
                       <Button
                         type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        disabled={index === 0 || reordering}
-                        onClick={() => reorderFaq(index, index - 1)}
+                        variant={isWidgetSlot ? "secondary" : "ghost"}
+                        size="sm"
+                        disabled={reordering || (isWidgetSlot && faqs.length <= WIDGET_SLOTS)}
+                        title={
+                          isWidgetSlot
+                            ? "Remove from the chat suggestions (moves it to #4)"
+                            : "Show in the chat suggestions (moves it to #3)"
+                        }
+                        onClick={() =>
+                          reorderFaq(
+                            index,
+                            isWidgetSlot ? WIDGET_SLOTS : Math.min(WIDGET_SLOTS, faqs.length) - 1
+                          )
+                        }
                       >
-                        <ArrowUp className="size-4" />
+                        <Star className={isWidgetSlot ? "size-4 fill-current" : "size-4"} />
+                        {isWidgetSlot ? "In chat" : "Show in chat"}
                       </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        disabled={index === faqs.length - 1 || reordering}
-                        onClick={() => reorderFaq(index, index + 1)}
+                      <select
+                        aria-label={`Position of FAQ ${index + 1}`}
+                        className="h-8 rounded-md border bg-background px-2 text-sm"
+                        value={index}
+                        disabled={reordering}
+                        onChange={(event) => reorderFaq(index, Number(event.target.value))}
                       >
-                        <ArrowDown className="size-4" />
-                      </Button>
+                        {faqs.map((other, position) => (
+                          <option key={other.id} value={position}>
+                            #{position + 1}
+                            {position < WIDGET_SLOTS ? " · in chat" : ""}
+                          </option>
+                        ))}
+                      </select>
                       <Button
                         type="button"
                         variant="ghost"
@@ -490,7 +504,7 @@ function FaqEditorState({ orgId, faqSet, initialFaqs }: FaqEditorProps) {
                         type="button"
                         variant="ghost"
                         size="icon-sm"
-                        onClick={() => deleteFaq(faq.id)}
+                        onClick={() => setConfirmingDeleteId(faq.id)}
                         className="text-destructive hover:text-destructive"
                       >
                         <Trash2 className="size-4" />
@@ -561,6 +575,27 @@ function FaqEditorState({ orgId, faqSet, initialFaqs }: FaqEditorProps) {
           })}
         </div>
       )}
+      <ConfirmDialog
+        open={confirmingPublish}
+        onOpenChange={setConfirmingPublish}
+        title="Publish these FAQs?"
+        description="The top 3 will appear as suggested questions in the chat widget."
+        confirmLabel="Publish"
+        onConfirm={() => void handlePublish()}
+      />
+      <ConfirmDialog
+        open={confirmingDeleteId !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmingDeleteId(null);
+        }}
+        title="Delete this FAQ?"
+        description="It's removed from this set. This can't be undone."
+        confirmLabel="Delete"
+        destructive
+        onConfirm={() => {
+          if (confirmingDeleteId) void deleteFaq(confirmingDeleteId);
+        }}
+      />
     </div>
   );
 }

@@ -11,7 +11,7 @@ export function isLeadScoreWorkerEnabled(): boolean {
 }
 
 export function getQualificationModel(): string {
-  return process.env.QUALIFICATION_MODEL || "gemini-3.5-flash-lite";
+  return process.env.QUALIFICATION_MODEL || "gemini-3.1-flash-lite";
 }
 
 export function getQualificationMaxContextTurns(): number {

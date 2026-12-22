@@ -16,7 +16,6 @@ type PageHeaderProps = {
   breadcrumbs?: Breadcrumb[];
   actions?: React.ReactNode;
   className?: string;
-  gradientTitle?: boolean;
 };
 
 export function PageHeader({
@@ -26,7 +25,6 @@ export function PageHeader({
   breadcrumbs,
   actions,
   className,
-  gradientTitle = false,
 }: PageHeaderProps) {
   return (
     <div className={cn("flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between", className)}>
@@ -58,12 +56,7 @@ export function PageHeader({
               ))}
             </nav>
           )}
-          <h1
-            className={cn(
-              "text-xl font-semibold tracking-tight sm:text-2xl",
-              gradientTitle && "gradient-text"
-            )}
-          >
+          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
             {title}
           </h1>
           {description && (

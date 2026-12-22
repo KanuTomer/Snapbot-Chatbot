@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import {
   changePasswordSchema,
@@ -58,6 +59,17 @@ export async function updateProfileAction(
 
   if (error) {
     return { success: false, error: error.message };
+  }
+
+  // The team list shows the same name.
+  if (user.email) {
+    const { error: staffError } = await createAdminClient()
+      .from("staff")
+      .update({ display_name: parsed.data.fullName || null })
+      .eq("email", user.email.toLowerCase());
+    if (staffError) {
+      console.error("Staff name update failed:", staffError.message);
+    }
   }
 
   revalidatePath("/settings/profile");

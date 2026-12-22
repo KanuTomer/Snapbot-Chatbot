@@ -2,55 +2,32 @@
 
 import { revalidatePath } from "next/cache";
 
+import { getOrgAccess } from "@/lib/api/auth";
+import { getStaffRole } from "@/lib/auth/staff";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { slugify } from "@/lib/utils/slug";
 import { createOrganizationSchema } from "@/lib/validations/organization";
-import type {
-  ActionResult,
-  Organization,
-  OrganizationRole,
-  OrganizationWithRole,
-} from "@/types";
+import { newSiteId } from "@/lib/widget/site-id";
+import type { ActionResult, OrganizationWithRole } from "@/types";
 
-type MemberWithOrganization = {
-  role: OrganizationRole;
-  organizations: Organization | null;
-};
-
+/**
+ * Every organization, for staff. Organizations belong to the workspace; staff
+ * admins act as the org "owner", developers as "admin" (see getOrgAccess).
+ */
 export async function getUserOrganizations(): Promise<OrganizationWithRole[]> {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const staffRole = await getStaffRole(supabase);
+  if (!staffRole) return [];
 
-  if (!user) return [];
-
-  const { data, error } = await supabase
-    .from("organization_members")
-    .select(
-      `
-      role,
-      organizations (
-        id,
-        name,
-        slug,
-        created_at,
-        updated_at
-      )
-    `
-    )
-    .eq("user_id", user.id);
-
+  const { data, error } = await createAdminClient()
+    .from("organizations")
+    .select("id, name, slug, analytics_enabled, created_at, updated_at")
+    .order("created_at", { ascending: true });
   if (error || !data) return [];
 
-  const rows = data as unknown as MemberWithOrganization[];
-
-  return rows
-    .filter((row) => row.organizations !== null)
-    .map((row) => ({
-      ...row.organizations!,
-      role: row.role,
-    }));
+  const role = staffRole === "admin" ? "owner" : "admin";
+  return data.map((org) => ({ ...org, role }));
 }
 
 export async function createOrganizationAction(
@@ -74,7 +51,6 @@ export async function createOrganizationAction(
   }
 
   const baseSlug = slugify(parsed.data.name);
-  const { createAdminClient } = await import("@/lib/supabase/admin");
   const admin = createAdminClient();
   const { data: creation, error: orgError } = await admin.rpc(
     "create_organization_for_user",
@@ -90,19 +66,13 @@ export async function createOrganizationAction(
           created?: boolean;
           organizationId?: string;
           reason?: string;
-          limit?: number;
         })
       : null;
 
   if (orgError || !result?.created || !result.organizationId) {
-    const limit = typeof result?.limit === "number" ? result.limit : null;
     const messages: Record<string, string> = {
       maintenance: "The platform is temporarily under maintenance. Please try again later.",
-      account_unavailable: "Your account is unavailable. Contact support.",
-      subscription_inactive: "No active subscription. Please upgrade your plan.",
-      chatbot_limit: limit
-        ? `Chatbot limit reached (${limit}). Upgrade to add more.`
-        : "Chatbot limit reached. Upgrade to add more.",
+      account_unavailable: "Only active SnapBot staff can create organizations.",
       invalid_input: "Invalid organization name.",
       slug_unavailable: "Could not create a unique organization address.",
     };
@@ -115,6 +85,17 @@ export async function createOrganizationAction(
     };
   }
 
+  // Every project gets its Site ID up front, so Install shows the code as soon
+  // as an address is added. If this fails, Install still offers "Create Site ID".
+  const { error: siteIdError } = await admin
+    .from("organizations")
+    .update({ widget_key: newSiteId() })
+    .eq("id", result.organizationId)
+    .is("widget_key", null);
+  if (siteIdError) {
+    console.warn("Site ID not created with the project:", siteIdError.message);
+  }
+
   revalidatePath("/dashboard");
   revalidatePath("/organizations");
 
@@ -124,60 +105,17 @@ export async function createOrganizationAction(
 export async function getOrganizationById(
   orgId: string
 ): Promise<OrganizationWithRole | null> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const access = await getOrgAccess(orgId);
+  if (!access) return null;
 
-  if (!user) {
-    return null;
-  }
-
-  const { data, error } = await supabase
-    .from("organization_members")
-    .select(
-      `
-      role,
-      organizations (
-        id,
-        name,
-        slug,
-        created_at,
-        updated_at
-      )
-    `
-    )
-    .eq("user_id", user.id)
-    .eq("organization_id", orgId)
+  const { data, error } = await createAdminClient()
+    .from("organizations")
+    .select("id, name, slug, analytics_enabled, created_at, updated_at")
+    .eq("id", orgId)
     .maybeSingle();
+  if (error || !data) return null;
 
-  if (error || !data) {
-    return null;
-  }
-
-  const row = data as unknown as MemberWithOrganization;
-  if (!row.organizations) return null;
-
-  return { ...row.organizations, role: row.role };
-}
-
-async function requireOrgAdmin(
-  orgId: string,
-  userId: string
-): Promise<{ role: OrganizationRole } | null> {
-  const supabase = await createClient();
-  const { data } = await supabase
-    .from("organization_members")
-    .select("role")
-    .eq("organization_id", orgId)
-    .eq("user_id", userId)
-    .maybeSingle();
-
-  if (!data || !["owner", "admin"].includes(data.role)) {
-    return null;
-  }
-
-  return { role: data.role };
+  return { ...data, role: access.role };
 }
 
 export async function updateOrganizationAction(
@@ -204,8 +142,7 @@ export async function updateOrganizationAction(
     return { success: false, error: "You must be logged in" };
   }
 
-  const access = await requireOrgAdmin(orgId, user.id);
-  if (!access) {
+  if (!(await getOrgAccess(orgId))) {
     return { success: false, error: "You do not have permission to edit this organization" };
   }
 
@@ -241,6 +178,38 @@ export async function updateOrganizationAction(
   return { success: true, data: undefined };
 }
 
+export async function setOrganizationAnalyticsAction(
+  orgId: string,
+  enabled: boolean
+): Promise<ActionResult> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return { success: false, error: "You must be logged in" };
+  }
+
+  const access = await getOrgAccess(orgId);
+  if (access?.role !== "owner") {
+    return { success: false, error: "Only SnapBot admins can change the analytics switch" };
+  }
+
+  const { error } = await supabase
+    .from("organizations")
+    .update({ analytics_enabled: enabled === true })
+    .eq("id", orgId);
+
+  if (error) {
+    return { success: false, error: error.message };
+  }
+
+  revalidatePath(`/organizations/${orgId}`, "layout");
+
+  return { success: true, data: undefined };
+}
+
 export async function deleteOrganizationAction(
   orgId: string
 ): Promise<ActionResult> {
@@ -253,47 +222,28 @@ export async function deleteOrganizationAction(
     return { success: false, error: "You must be logged in" };
   }
 
-  const { data: membership } = await supabase
-    .from("organization_members")
-    .select("role")
-    .eq("organization_id", orgId)
-    .eq("user_id", user.id)
-    .maybeSingle();
-
-  if (membership?.role !== "owner") {
-    return { success: false, error: "Only the organization owner can delete it" };
+  const access = await getOrgAccess(orgId);
+  if (access?.role !== "owner") {
+    return { success: false, error: "Only SnapBot admins can delete an organization" };
   }
 
-  const { createAdminClient } = await import("@/lib/supabase/admin");
   const admin = createAdminClient();
 
-  const { data: faqSets } = await admin
-    .from("faq_sets")
-    .select("id")
-    .eq("organization_id", orgId);
+  // One statement: every table under organizations is on delete cascade (or
+  // set null), so either the whole org goes or nothing does.
+  const { data: deleted, error } = await admin
+    .from("organizations")
+    .delete()
+    .eq("id", orgId)
+    .select("id");
 
-  const faqSetIds = (faqSets ?? []).map((s) => s.id);
-  if (faqSetIds.length > 0) {
-    await admin.from("faqs").delete().in("faq_set_id", faqSetIds);
+  if (error) {
+    return { success: false, error: "Failed to delete the organization. Nothing was removed." };
   }
 
-  await admin.from("faq_sets").delete().eq("organization_id", orgId);
-  await admin.from("document_chunks").delete().eq("organization_id", orgId);
-
-  const { data: jobs } = await admin
-    .from("import_jobs")
-    .select("id")
-    .eq("organization_id", orgId);
-
-  const jobIds = (jobs ?? []).map((j) => j.id);
-  if (jobIds.length > 0) {
-    await admin.from("imported_pages").delete().in("import_job_id", jobIds);
+  if (!deleted?.length) {
+    return { success: false, error: "Organization not found" };
   }
-
-  await admin.from("import_jobs").delete().eq("organization_id", orgId);
-  await admin.from("widget_settings").delete().eq("organization_id", orgId);
-  await admin.from("organization_members").delete().eq("organization_id", orgId);
-  await admin.from("organizations").delete().eq("id", orgId);
 
   revalidatePath("/organizations");
   revalidatePath("/dashboard");

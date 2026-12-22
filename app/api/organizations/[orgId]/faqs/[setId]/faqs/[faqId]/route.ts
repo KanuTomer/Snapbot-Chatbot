@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { getAuthenticatedUser, verifyOrgMembership } from "@/lib/api/auth";
+import { getAuthenticatedUser, getOrgAccess } from "@/lib/api/auth";
 import { createClient } from "@/lib/supabase/server";
 import { updateFaqSchema } from "@/lib/validations/faq";
 
@@ -15,7 +15,7 @@ export async function PATCH(request: Request, context: RouteContext) {
   }
 
   const { orgId, setId, faqId } = await context.params;
-  const membership = await verifyOrgMembership(orgId, user.id);
+  const membership = await getOrgAccess(orgId);
   if (!membership) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
@@ -99,7 +99,7 @@ export async function DELETE(_request: Request, context: RouteContext) {
   }
 
   const { orgId, setId, faqId } = await context.params;
-  const membership = await verifyOrgMembership(orgId, user.id);
+  const membership = await getOrgAccess(orgId);
   if (!membership) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }

@@ -4,7 +4,6 @@ import { useActionState } from "react";
 import { useRouter } from "next/navigation";
 
 import { createOrganizationAction } from "@/lib/actions/organization";
-import { useUsageLimitModal } from "@/components/billing/use-usage-limit-modal";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,16 +11,11 @@ import { Label } from "@/components/ui/label";
 
 export function CreateOrganizationForm() {
   const router = useRouter();
-  const { modal, showLimitError } = useUsageLimitModal();
 
   const [state, formAction, pending] = useActionState(
     async (_prev: { error?: string } | null, formData: FormData) => {
       const result = await createOrganizationAction(formData);
       if (!result.success) {
-        if (result.code) {
-          showLimitError(result.error, result.code);
-          return null;
-        }
         return { error: result.error };
       }
       router.push(`/organizations/${result.data.id}`);
@@ -32,7 +26,6 @@ export function CreateOrganizationForm() {
 
   return (
     <>
-      {modal}
       <form action={formAction} className="space-y-4">
       {state?.error && (
         <Alert variant="destructive">
@@ -40,7 +33,7 @@ export function CreateOrganizationForm() {
         </Alert>
       )}
       <div className="space-y-2">
-        <Label htmlFor="name">Organization name</Label>
+        <Label htmlFor="name">Project name</Label>
         <Input
           id="name"
           name="name"
@@ -49,7 +42,7 @@ export function CreateOrganizationForm() {
         />
       </div>
       <Button type="submit" disabled={pending}>
-        {pending ? "Creating..." : "Create organization"}
+        {pending ? "Creating..." : "Create project"}
       </Button>
     </form>
     </>

@@ -1,3 +1,4 @@
+import { usageSourceForChat } from "@/lib/ai-usage/record";
 import { after } from "next/server";
 
 import { maybeSendFastPathHotLeadNotification } from "@/lib/qualification/fast-path-notify";
@@ -14,10 +15,10 @@ export type QualificationScheduleInput = {
   orgId: string;
   question: string;
   answer: string;
-  billingUserId?: string;
   history?: {
     sessionId?: string | null;
     visitorId?: string | null;
+    source?: string;
   };
 };
 
@@ -27,9 +28,7 @@ export async function runQualificationAnalysis(
 ): Promise<void> {
   if (!isAiQualificationEnabled()) return;
 
-  const geminiKey = input.billingUserId
-    ? await resolveApiKey(input.billingUserId, "gemini")
-    : undefined;
+  const geminiKey = await resolveApiKey("gemini");
   const recentTurns = await getRecentQualificationTurns(
     input.orgId,
     input.history?.visitorId,
@@ -41,7 +40,8 @@ export async function runQualificationAnalysis(
       answer: input.answer,
       recentTurns,
     },
-    geminiKey
+    geminiKey,
+    { orgId: input.orgId, kind: "qualification", source: usageSourceForChat(input.history) }
   );
 
   const turnId = await persistQualificationTurn({

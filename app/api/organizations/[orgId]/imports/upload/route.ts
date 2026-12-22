@@ -1,12 +1,11 @@
 import { after, NextResponse } from "next/server";
 
-import { getAuthenticatedUser, verifyOrgMembership } from "@/lib/api/auth";
+import { getAuthenticatedUser, getOrgAccess } from "@/lib/api/auth";
 import {
-  assertUsageAllowed,
-  getBillingUserForOrg,
-  isUsageLimitError,
-  usageLimitResponse,
-} from "@/lib/billing/enforcement";
+  assertNotInMaintenance,
+  isMaintenanceError,
+  maintenanceResponse,
+} from "@/lib/system/maintenance";
 import { processImportJob } from "@/lib/imports/process-import";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
@@ -26,7 +25,7 @@ export async function POST(request: Request, context: RouteContext) {
   }
 
   const { orgId } = await context.params;
-  const membership = await verifyOrgMembership(orgId, user.id);
+  const membership = await getOrgAccess(orgId);
   if (!membership) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
@@ -79,14 +78,10 @@ export async function POST(request: Request, context: RouteContext) {
     .maybeSingle();
 
   const isReplace = Boolean(existingJob);
-  const billingUserId = await getBillingUserForOrg(orgId);
-
   try {
-    await assertUsageAllowed(billingUserId, isReplace ? "resync" : "crawl", {
-      orgId,
-    });
+    await assertNotInMaintenance();
   } catch (error) {
-    if (isUsageLimitError(error)) return usageLimitResponse(error);
+    if (isMaintenanceError(error)) return maintenanceResponse(error);
     throw error;
   }
 

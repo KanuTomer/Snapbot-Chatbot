@@ -1,6 +1,13 @@
 import { NextResponse } from "next/server";
 
 import { executeChatAnswer } from "@/lib/chat/answer";
+import { getSuggestedFaqAnswer } from "@/lib/faqs/suggested-answer";
+import {
+  chatErrorHeaders,
+  chatPreparationErrorBody,
+  chatServiceErrorBody,
+} from "@/lib/chat/chat-error-response";
+import { createChatRequestPerf } from "@/lib/chat/request-perf";
 import { detectLanguage, getServiceUnavailableMessage } from "@/lib/chat/language";
 import { toLegacyPublicChatCitations } from "@/lib/chat/public-citations";
 import {
@@ -32,38 +39,51 @@ export async function handleOrgChat(
 
   const requestId = crypto.randomUUID();
   const language = detectLanguage(parsed.data.question, parsed.data.browserLocale);
+  const perf = createChatRequestPerf(
+    requestId,
+    options.source === "api" ? "api_json" : "dashboard_json",
+    orgId
+  );
   let prepared = false;
 
   try {
-    const runtime = await prepareDashboardChat({
+    const runtime = await perf.measure("prepare", () => prepareDashboardChat({
       requestId,
       orgId,
       authenticatedUserId: options.authenticatedUserId,
       dashboardSessionId:
         options.source === "dashboard" ? parsed.data.chatSessionId : undefined,
-    });
+    }));
     prepared = true;
-    const execution = await executeChatAnswer(orgId, parsed.data.question, {
+    // A clicked suggested-FAQ chip gets its stored answer, saved to memory.
+    const faqAnswer = parsed.data.fromFaq
+      ? (await getSuggestedFaqAnswer(orgId, parsed.data.question)) ?? undefined
+      : undefined;
+    const execution = await perf.measure("answer", () => executeChatAnswer(orgId, parsed.data.question, {
       importJobId: parsed.data.importJobId,
       limit: parsed.data.limit,
       threshold: parsed.data.threshold,
       model: runtime.chatModel,
       apiKey: runtime.geminiApiKey,
-      billingUserId: runtime.billingUserId,
       knowledgeRevision: runtime.knowledgeRevision,
       conversationState: runtime.conversationState,
       conversationMemory: runtime.conversationMemory,
+      assistantSettings: runtime.assistantSettings,
       browserLocale: parsed.data.browserLocale,
+      faqAnswer,
       history: { source: options.source ?? "dashboard" },
-    });
+      requestId,
+    }));
 
-    await completeChatRequest({
+    await perf.measure("settlement", () => completeChatRequest({
       requestId,
       response: execution.response,
       state: execution.settlementState,
       postprocess: execution.postprocess,
-    });
+      contactAsk: execution.contactAsk,
+    }));
     scheduleImmediatePostprocess();
+    perf.log({ success: true, kind: execution.response.kind });
 
     return NextResponse.json(
       {
@@ -82,13 +102,18 @@ export async function handleOrgChat(
     }
 
     if (error instanceof ChatPreparationError) {
+      perf.log({ success: false, code: error.code });
       return NextResponse.json(
-        { error: "Chat is unavailable for this account." },
-        { status: error.status, headers: { "X-Request-Id": requestId } }
+        chatPreparationErrorBody(error.code, requestId, error.retryAfterSeconds),
+        {
+          status: error.status,
+          headers: chatErrorHeaders(requestId, error.retryAfterSeconds),
+        }
       );
     }
 
     const providerError = classifyProviderFailure(error);
+    perf.log({ success: false, code: providerError ? "provider_error" : "internal_error" });
     if (providerError) {
       reportProviderError({
         provider: providerError.provider,
@@ -109,9 +134,9 @@ export async function handleOrgChat(
     }
 
     console.error(`[org-chat:${requestId}] request failed`, error);
-    return NextResponse.json(
-      { error: "Chat is temporarily unavailable.", requestId },
-      { status: 500, headers: { "X-Request-Id": requestId } }
-    );
+    return NextResponse.json(chatServiceErrorBody(requestId), {
+      status: 500,
+      headers: { "X-Request-Id": requestId },
+    });
   }
 }

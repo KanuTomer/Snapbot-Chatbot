@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  detectLanguage,
   getClarificationReply,
   getContactHeading,
   getGenericContactFallback,
@@ -8,6 +9,30 @@ import {
   getNoAnswerMessage,
   getServiceUnavailableMessage,
 } from "@/lib/chat/language";
+
+describe("detectLanguage", () => {
+  it.each([
+    ["What is the payload of the Bada Dost i6?", "en"],
+    ["Tell me about the Dost Twin Fuel", "en"],
+    ["Where is the Riverside showroom?", "en"],
+    ["is it available in kitne colours?", "en"],
+    ["Bada Dost i6 kitne ka hai?", "hinglish"],
+    ["price kya hai", "hinglish"],
+    ["theek hai", "hinglish"],
+    ["mujhe i6 का price batao", "hinglish"],
+    ["बड़ा दोस्त i6 की कीमत क्या है?", "hi"],
+    ["सर्विस सेंटर कहाँ है?", "hi"],
+  ] as const)("detects %s as %s", (question, expected) => {
+    expect(detectLanguage(question)).toBe(expected);
+  });
+
+  it("uses the browser locale only when the message gives no language signal", () => {
+    expect(detectLanguage("", "hi-IN")).toBe("hi");
+    expect(detectLanguage("Saathi?", "hi-IN")).toBe("hi");
+    expect(detectLanguage("What is the price of the Saathi?", "hi-IN")).toBe("en");
+    expect(detectLanguage("Saathi?", "en-IN")).toBe("en");
+  });
+});
 
 describe("chat language messages", () => {
   it("returns friendly no-answer messages without knowledge-base or forced-contact wording", () => {

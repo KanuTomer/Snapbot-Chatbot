@@ -1,80 +1,89 @@
 # SnapBot
 
-SnapBot is a multi-tenant website chatbot built with Next.js and Supabase. It
-indexes organization knowledge, answers questions with cited retrieval, streams
-responses to an embeddable widget, and records conversation and lead signals.
+SnapBot is an open-source, self-hosted website chatbot. It imports your website
+and files, answers visitors' questions from that content with citations, and
+runs on any site through one script tag. It is built with Next.js, Supabase and
+Google Gemini.
 
-The public widget uses a secure, low-latency path: approved origins and signed
-visitor sessions are checked before an atomic database preparation and usage
-reservation. Responses stream over Server-Sent Events (SSE); durable history,
-cache, retrieval logging, and qualification work complete afterwards through a
-queue. The JSON chat endpoint remains available for compatible integrations.
+One installation is a workspace for one team. The team can run any number of
+projects, each with its own knowledge, chatbot and widget. There are no plans,
+billing or public sign-up: you bring your own keys and invite who you want.
 
 ## Features
 
-- Embeddable, customizable website widget with streamed answers and citations.
-- Organization-scoped knowledge imports, semantic search, and revision-aware
-  answer caching.
-- Encrypted per-user Gemini keys for BYOK accounts, plus centrally managed
-  Gemini and Firecrawl keys for optional managed plans.
-- Widget origin policy, short-lived signed sessions, layered rate limits, and
-  reservation-based usage accounting.
-- Conversation history, qualification, and lead scoring processed durably.
-- Dashboard, team, billing, and API surfaces for multi-tenant deployments.
+- **Widget:** streamed answers with citations, custom colours, dark mode, FAQ
+  chips, voice input, and an optional "powered by" footer.
+- **Knowledge:** website crawls, file uploads, semantic search and FAQ
+  generation.
+- **Assistant settings:** persona, reply length, languages, contact details and
+  reply wording, with workspace defaults and per-project overrides.
+- **Analytics (off by default, per project):** conversation history, visitor
+  insights, and AI lead qualification and scoring.
+- **AI spend tracking:** cost per project, with manual or monthly cycles.
+- **Security:** approved widget origins, short-lived signed visitor sessions,
+  layered rate limits, row-level security, and provider keys encrypted at rest.
+- **Team:** invite-only access with admin and developer roles.
 
 ## Quick start
 
-Requirements: Node.js 22, npm, and a Supabase project. The legacy plan split is
-preserved: Free Trial and Growth Managed use the platform Gemini key, while
-Growth BYOK users add their own Gemini key through **Settings → API Keys**.
-Firecrawl remains a platform key configured through **Admin → Provider Keys**.
-Do not put provider keys in client-side environment variables.
+You need Node.js 22, npm, a [Supabase](https://supabase.com) project and a
+Gemini API key (or a Vertex AI service account). Website imports also need a
+[Firecrawl](https://www.firecrawl.dev) key.
 
-```powershell
+```bash
 npm install
-Copy-Item .env.example .env.local
+cp .env.example .env.local   # PowerShell: Copy-Item .env.example .env.local
 npx supabase login
 npx supabase link --project-ref YOUR_PROJECT_REF
 npx supabase db push --dry-run
 npx supabase db push
-npm run supabase:types
+```
+
+In `.env.local`, set your Supabase URL, publishable key and secret key, plus
+strong random values for `ENCRYPTION_SECRET` and `CRON_SECRET`.
+
+Next, [create the first admin](docs/PRODUCTION.md#2-create-the-first-admin).
+Nobody can use the dashboard until you do. Then start the app:
+
+```bash
 npm run dev
 ```
 
-Fill `.env.local` with your own Supabase URL, publishable key, secret key, and
-strong `ENCRYPTION_SECRET` and `CRON_SECRET` values. Legacy anon and
-service-role variable names remain temporary fallbacks. The file is ignored by
-Git. Never commit real credentials.
+Sign in at <http://localhost:3000>, add your Gemini and Firecrawl keys under
+**Admin → AI and keys**, and create a project.
 
-For a complete first deployment, including approved widget origins and the
-durable post-processing worker, read [the deployment guide](docs/PRODUCTION.md).
+The [deployment guide](docs/PRODUCTION.md) covers hosting, widget origins and
+the background worker.
 
-## Verification
+> **Upgrading from 1.x:** version 2.0.0 permanently deletes the billing, plan,
+> membership and API-token tables. Back up first and read the
+> [changelog](CHANGELOG.md).
 
-Run the local quality gate before contributing:
+## Development
 
-```powershell
+```bash
 npm test
 npm run typecheck
 npm run lint
 npm run build
-npm audit --omit=dev
 ```
 
-## Deployment notes
+`npx supabase start` runs a local stack with synthetic sample data (needs
+Docker). `npm run eval:chat` runs live conversation checks against Gemini; see
+`evals/chat`.
 
-- Apply the timestamped files in `supabase/migrations` in order.
-- Set exact approved origins for every embedded widget. An empty approved-origin
-  list deliberately disables browser access.
-- Keep `SUPABASE_SECRET_KEY`, `ENCRYPTION_SECRET`, `CRON_SECRET`, and
-  provider credentials server-only. `NEXT_PUBLIC_*` values are visible to the
-  browser.
-- Configure the post-processing worker after your deployment URL is known, as
-  described in the deployment guide.
+## Known limitations
 
-## Security
+- Dates, daily totals and monthly spend cycles use Indian Standard Time.
+- Reply languages are tuned for English, Hindi and Hinglish.
+- `vercel.json` runs functions in Mumbai (`bom1`). Change it to a region near
+  your database.
 
-Please do not file public issues containing credentials, security vulnerabilities,
-or customer data. Report security concerns privately to the repository owner
-through GitHub's private security-reporting channel, or contact the maintainer
-directly if that channel is unavailable.
+## Contributing and security
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities privately, as
+described in [SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE)

@@ -10,11 +10,7 @@ describe("blendFollowUp", () => {
       "Our Pro plan starts at $49/month and includes unlimited chats.",
       "phone",
       "What's the best WhatsApp or mobile number to contact you on?",
-      "en",
-      {
-        userQuestion: "What is pricing?",
-        answer: "Our Pro plan starts at $49/month.",
-      }
+      "en"
     );
 
     expect(blended).not.toMatch(/Quick question:/i);
@@ -27,11 +23,7 @@ describe("blendFollowUp", () => {
       "Pro plan mein unlimited chats milte hain.",
       "phone",
       "Aapka best WhatsApp ya mobile number kya hai jisse hum contact kar sakein?",
-      "hinglish",
-      {
-        userQuestion: "Pricing kya hai?",
-        answer: "Pro plan mein unlimited chats milte hain.",
-      }
+      "hinglish"
     );
 
     expect(blended).not.toMatch(/Quick question:/i);

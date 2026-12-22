@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { MessagesSquare, Users, Waypoints } from "lucide-react";
 
 import { ConversationsTable } from "@/components/conversations/conversations-table";
+import { AnalyticsOffNotice } from "@/components/analytics/analytics-off-notice";
 import { PageHeader } from "@/components/layout/page-header";
 import { StatCard } from "@/components/layout/stat-card";
 import { FadeIn } from "@/components/motion/fade-in";
@@ -54,11 +55,12 @@ export default async function ConversationsPage({
         description="Unique visitors and their session-wise chat history"
         backHref={`/organizations/${orgId}`}
         breadcrumbs={[
-          { label: "Organizations", href: "/organizations" },
+          { label: "Projects", href: "/organizations" },
           { label: organization.name, href: `/organizations/${orgId}` },
           { label: "Conversations" },
         ]}
       />
+      {organization.analytics_enabled === false && <AnalyticsOffNotice orgId={orgId} />}
 
       <div className="grid gap-3 sm:grid-cols-3">
         <StatCard label="Unique visitors" value={result.total} icon={Users} />

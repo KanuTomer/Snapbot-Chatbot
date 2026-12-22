@@ -55,7 +55,10 @@ export function detectContactPreference(
     return { email: "declined", phone: "declined", whatsapp: "declined", noContact: true };
   }
 
-  const emailOnly = /\b(?:email|e-mail)\s+only\b|\bonly\s+(?:email|e-mail)\b/.test(lower);
+  const emailOnly =
+    /\b(?:email|e-mail)(?:\s+me)?\s+only\b|\bonly\s+(?:by\s+|via\s+|through\s+|on\s+)?(?:email|e-mail)\b|\bby\s+(?:email|e-mail)\s+only\b/.test(
+      lower
+    );
   if (emailOnly) {
     next.email = "allowed";
     next.phone = "declined";
@@ -64,14 +67,16 @@ export function detectContactPreference(
     return next;
   }
 
-  if (/\b(?:do not|don't|dont|no)\s+(?:call|phone|mobile)\b|\bno\s+phone\b/.test(lower)) {
-    next.phone = "declined";
-  }
-  if (/\b(?:do not|don't|dont|no)\s+(?:whatsapp|what'?sapp)\b/.test(lower)) {
-    next.whatsapp = "declined";
-  }
-  if (/\b(?:do not|don't|dont|no)\s+(?:email|e-mail)\b/.test(lower)) {
-    next.email = "declined";
+  // A negation covers a short list of channels: "don't call or WhatsApp",
+  // "no phone, email".
+  const declinedLists =
+    lower.match(
+      /\b(?:do not|don't|dont|no)\s+(?:(?:call|phone|mobile|whatsapp|what'?sapp|email|e-mail)\b(?:\s*(?:,|\/|or|and)\s*)?)+/g
+    ) ?? [];
+  for (const list of declinedLists) {
+    if (/\b(?:call|phone|mobile)\b/.test(list)) next.phone = "declined";
+    if (/\b(?:whatsapp|what'?sapp)\b/.test(list)) next.whatsapp = "declined";
+    if (/\b(?:email|e-mail)\b/.test(list)) next.email = "declined";
   }
 
   const explicitEmailAllow = /\b(?:email|e-mail)\s+(?:is fine|works|is okay|is ok)|\byou can email me\b/.test(lower);
@@ -98,4 +103,29 @@ export function isPhoneContactAllowed(preference?: ContactPreference | null): bo
 
 export function isEmailContactAllowed(preference?: ContactPreference | null): boolean {
   return !preference?.noContact && preference?.email !== "declined";
+}
+
+export function contactPreferenceChanged(
+  before: ContactPreference,
+  after: ContactPreference
+): boolean {
+  return (
+    before.email !== after.email ||
+    before.phone !== after.phone ||
+    before.whatsapp !== after.whatsapp ||
+    before.noContact !== after.noContact
+  );
+}
+
+const QUESTION_START =
+  /^\s*(?:what|which|who|whom|whose|how|where|when|why|is|are|am|can|could|do|does|did|will|would|should|shall|may|have|has|kya|kaise|kahan|kab|kitne|kitna|kaun|kyun|kyu)\b|^\s*(?:क्या|कैसे|कहाँ|कब|कितन|कौन|क्यों)/i;
+
+/** A message that only states a contact preference, with no question to answer. */
+export function isPreferenceOnlyStatement(
+  text: string,
+  before: ContactPreference,
+  after: ContactPreference
+): boolean {
+  if (!contactPreferenceChanged(before, after)) return false;
+  return !text.includes("?") && !QUESTION_START.test(text);
 }

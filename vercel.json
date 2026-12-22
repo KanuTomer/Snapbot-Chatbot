@@ -2,10 +2,6 @@
   "regions": ["bom1"],
   "crons": [
     {
-      "path": "/api/cron/billing",
-      "schedule": "30 0 * * *"
-    },
-    {
       "path": "/api/cron/lead-scoring",
       "schedule": "45 0 * * *"
     },

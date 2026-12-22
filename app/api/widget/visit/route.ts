@@ -2,7 +2,8 @@ import {
   widgetCorsPreflightResponse,
   widgetCorsResponse,
 } from "@/lib/api/cors";
-import { getClientIp } from "@/lib/api/programmatic-auth";
+import { isOrgAnalyticsEnabled } from "@/lib/analytics/org-switch";
+import { getClientIp } from "@/lib/api/client-ip";
 import { authorizeWidgetRequest } from "@/lib/api/widget-auth";
 import { resolveWidgetCorsOrigins } from "@/lib/api/widget-cors-policy";
 import { isWidgetGeoIpEnabled } from "@/lib/visitor-sessions/geoip/feature-flag";
@@ -40,7 +41,8 @@ export async function POST(request: Request) {
     }
     approvedOrigins = [authorization.origin];
 
-    if (!isWidgetVisitorSessionsEnabled()) {
+    // Visit counts and geo are analytics; the widget treats `skipped` as no data.
+    if (!isWidgetVisitorSessionsEnabled() || !(await isOrgAnalyticsEnabled(orgId))) {
       return respond({ skipped: true });
     }
 

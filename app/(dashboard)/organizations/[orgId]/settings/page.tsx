@@ -15,7 +15,7 @@ export async function generateMetadata({
   const { orgId } = await params;
   const organization = await getOrganizationById(orgId);
   return {
-    title: organization ? `${organization.name} Settings` : "Organization Settings",
+    title: organization ? `Settings — ${organization.name}` : "Project settings",
   };
 }
 
@@ -36,15 +36,20 @@ export default async function OrganizationSettingsPage({
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Organization settings"
-        description={`Manage ${organization.name}`}
-        backHref={`/organizations/${orgId}`}
+        title="Settings"
+        description="Name, analytics and deleting the project"
+        breadcrumbs={[
+          { label: "Projects", href: "/organizations" },
+          { label: organization.name, href: `/organizations/${orgId}` },
+          { label: "Settings" },
+        ]}
       />
       <OrganizationSettingsForm
         orgId={orgId}
         name={organization.name}
         slug={organization.slug}
         isOwner={organization.role === "owner"}
+        analyticsEnabled={organization.analytics_enabled !== false}
       />
     </div>
   );
