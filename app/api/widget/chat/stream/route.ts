@@ -5,12 +5,14 @@ import {
   widgetCorsPreflightResponse,
   widgetCorsResponse,
 } from "@/lib/api/cors";
+import { widgetChatErrorBody } from "@/lib/api/widget-chat-errors";
 import { resolveWidgetCorsOrigins } from "@/lib/api/widget-cors-policy";
 import {
   verifyWidgetChatContext,
   WidgetChatSecurityError,
 } from "@/lib/api/widget-chat-security";
 import { executeChatAnswer } from "@/lib/chat/answer";
+import { getSuggestedFaqAnswer } from "@/lib/faqs/suggested-answer";
 import { toPublicChatCitations } from "@/lib/chat/public-citations";
 import { createChatRequestPerf } from "@/lib/chat/request-perf";
 import {
@@ -29,14 +31,6 @@ const encoder = new TextEncoder();
 
 function sseChunk(event: string, data: unknown): Uint8Array {
   return encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-}
-
-function publicPreparationMessage(status: number): string {
-  if (status === 401) return "Invalid widget credentials or session.";
-  if (status === 403) return "This widget is not available on this website.";
-  if (status === 409) return "Another message is still being processed.";
-  if (status === 429) return "Too many requests. Please try again shortly.";
-  return "Chat is temporarily unavailable.";
 }
 
 export async function OPTIONS(request: Request) {
@@ -86,7 +80,7 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     if (error instanceof WidgetChatSecurityError) {
-      return respond({ error: publicPreparationMessage(error.status) }, error.status, {
+      return respond(widgetChatErrorBody(error.status), error.status, {
         "X-Request-Id": requestId,
       });
     }
@@ -115,7 +109,7 @@ export async function POST(request: Request) {
     if (error instanceof ChatPreparationError) {
       const headers: Record<string, string> = { "X-Request-Id": requestId };
       if (error.retryAfterSeconds) headers["Retry-After"] = String(error.retryAfterSeconds);
-      return respond({ error: publicPreparationMessage(error.status) }, error.status, headers);
+      return respond(widgetChatErrorBody(error.status), error.status, headers);
     }
     console.error(`[widget-chat:${requestId}] preparation failed`, error);
     return respond({ error: "Chat is temporarily unavailable.", requestId }, 503, {
@@ -123,7 +117,19 @@ export async function POST(request: Request) {
     });
   }
 
+  // A clicked suggested-FAQ chip gets its stored answer, saved to memory.
+  const faqAnswer = parsed.data.fromFaq
+    ? (await getSuggestedFaqAnswer(orgId, parsed.data.question)) ?? undefined
+    : undefined;
+
+  // Aborts embedding and generation when the visitor disconnects.
+  const streamCancel = new AbortController();
+  const signal = AbortSignal.any([request.signal, streamCancel.signal]);
+
   const stream = new ReadableStream<Uint8Array>({
+    cancel() {
+      streamCancel.abort();
+    },
     async start(controller) {
       let visibleText = "";
       try {
@@ -134,13 +140,16 @@ export async function POST(request: Request) {
             knowledgeRevision: runtime.knowledgeRevision,
             conversationState: runtime.conversationState,
             conversationMemory: runtime.conversationMemory,
+            assistantSettings: runtime.assistantSettings,
             browserLocale: parsed.data.browserLocale,
-            billingUserId: runtime.billingUserId,
+            faqAnswer,
             history: {
               sessionId: security.sessionId,
               visitorId: security.visitorId,
               source: "widget",
             },
+            requestId,
+            signal,
             onFirstToken: () => perf.firstToken(),
             onDelta: (text) => {
               visibleText += text;
@@ -159,6 +168,7 @@ export async function POST(request: Request) {
           response: execution.response,
           state: execution.settlementState,
           postprocess: execution.postprocess,
+          contactAsk: execution.contactAsk,
         });
         const settlement = Math.round(performance.now() - settlementStart);
         scheduleImmediatePostprocess();
@@ -187,6 +197,7 @@ export async function POST(request: Request) {
             language: execution.response.language,
             available: execution.response.available,
             contact: execution.response.contact,
+            showContactBlock: execution.response.showContactBlock,
           })
         );
         perf.log({ success: true, kind: execution.response.kind, ...timing });
@@ -195,6 +206,11 @@ export async function POST(request: Request) {
           await releaseChatRequest(requestId, "response_failed");
         } catch (releaseError) {
           console.error(`[widget-chat:${requestId}] reservation release failed`, releaseError);
+        }
+        if (signal.aborted) {
+          // The visitor went away; nothing to report or send.
+          perf.log({ success: false, code: "client_cancelled" });
+          return;
         }
         const providerError = classifyProviderFailure(error);
         if (providerError) {

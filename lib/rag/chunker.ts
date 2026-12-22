@@ -27,7 +27,10 @@ function splitLongText(text: string): string[] {
     }
 
     if (end >= text.length) break;
-    start = Math.max(end - CHUNK_OVERLAP, start + 1);
+    // Overlap only when it still moves forward; a break near `start` would
+    // otherwise re-select the same break and emit near-duplicate chunks.
+    const overlapStart = end - CHUNK_OVERLAP;
+    start = overlapStart > start ? overlapStart : end;
   }
 
   return chunks;

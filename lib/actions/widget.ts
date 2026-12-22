@@ -1,35 +1,38 @@
 "use server";
 
-import { randomBytes } from "crypto";
 import { revalidatePath } from "next/cache";
 
+import { getOrgAccess } from "@/lib/api/auth";
 import { createClient } from "@/lib/supabase/server";
+import { newSiteId } from "@/lib/widget/site-id";
 import type { ActionResult } from "@/types";
 
+/**
+ * Create the organization's Site ID, or rotate it. Any staff member can create
+ * the first one; rotating cuts off every installed copy, so only staff admins
+ * can do it.
+ */
 export async function generateWidgetKey(
   orgId: string
 ): Promise<ActionResult<{ widgetKey: string }>> {
+  const access = await getOrgAccess(orgId);
+  if (!access) {
+    return { success: false, error: "You don't have access to this organization" };
+  }
+
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
-    return { success: false, error: "You must be logged in" };
+  if (access.role !== "owner") {
+    const { data: org } = await supabase
+      .from("organizations")
+      .select("widget_key")
+      .eq("id", orgId)
+      .maybeSingle();
+    if (org?.widget_key) {
+      return { success: false, error: "Only SnapBot admins can rotate the Site ID" };
+    }
   }
 
-  const { data: membership } = await supabase
-    .from("organization_members")
-    .select("role")
-    .eq("organization_id", orgId)
-    .eq("user_id", user.id)
-    .maybeSingle();
-
-  if (!membership || !["owner", "admin"].includes(membership.role)) {
-    return { success: false, error: "Only owners and admins can manage the widget" };
-  }
-
-  const widgetKey = `wk_${randomBytes(24).toString("hex")}`;
+  const widgetKey = newSiteId();
 
   const { error } = await supabase
     .from("organizations")
@@ -48,21 +51,8 @@ export async function generateWidgetKey(
 export async function getOrganizationWidgetKey(
   orgId: string
 ): Promise<string | null> {
+  if (!(await getOrgAccess(orgId))) return null;
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) return null;
-
-  const { data: membership } = await supabase
-    .from("organization_members")
-    .select("role")
-    .eq("organization_id", orgId)
-    .eq("user_id", user.id)
-    .maybeSingle();
-
-  if (!membership) return null;
 
   const { data: org } = await supabase
     .from("organizations")

@@ -1,15 +1,34 @@
+export type ChatRequestSurface =
+  | "widget_json"
+  | "widget_stream"
+  | "dashboard_stream"
+  | "dashboard_json"
+  | "api_json";
+
+/**
+ * What each surface's route timer covers. Every timer starts at route entry
+ * on the server; nothing before the request reached the route is included.
+ */
+const EXCLUDED_STAGES: Record<ChatRequestSurface, string[]> = {
+  widget_json: ["client_readiness", "network"],
+  widget_stream: ["client_readiness", "network"],
+  dashboard_stream: ["client", "middleware", "network"],
+  dashboard_json: ["client", "middleware", "network", "auth"],
+  api_json: ["client", "middleware", "network", "auth"],
+};
+
 export type ChatRequestPerf = {
   requestId: string;
-  surface: "widget_json" | "widget_stream" | "dashboard_stream";
+  surface: ChatRequestSurface;
   orgId: string;
   startedAt: number;
-  firstTokenAt?: number;
+  firstDeltaAt?: number;
   spans: Record<string, number>;
 };
 
 export function createChatRequestPerf(
   requestId: string,
-  surface: ChatRequestPerf["surface"],
+  surface: ChatRequestSurface,
   orgId: string
 ) {
   const state: ChatRequestPerf = {
@@ -27,8 +46,9 @@ export function createChatRequestPerf(
         state.spans[name] = Math.round(performance.now() - start);
       });
     },
+    /** Records the first visible text sent to the client. */
     firstToken() {
-      state.firstTokenAt ??= performance.now();
+      state.firstDeltaAt ??= performance.now();
     },
     snapshot(extra: Record<string, unknown> = {}) {
       const total = Math.round(performance.now() - state.startedAt);
@@ -37,9 +57,12 @@ export function createChatRequestPerf(
         requestId,
         surface,
         orgId,
+        timingOrigin: "route_entry",
+        excludes: EXCLUDED_STAGES[surface],
         totalMs: total,
-        firstTokenMs: state.firstTokenAt
-          ? Math.round(state.firstTokenAt - state.startedAt)
+        // Route entry to the first answer text the route sent.
+        firstDeltaMs: state.firstDeltaAt
+          ? Math.round(state.firstDeltaAt - state.startedAt)
           : undefined,
         spans: state.spans,
         ...extra,

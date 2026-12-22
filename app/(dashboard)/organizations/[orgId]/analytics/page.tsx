@@ -4,6 +4,7 @@ import { Globe2, MapPin, Navigation } from "lucide-react";
 
 import { getOrganizationById } from "@/lib/actions/organization";
 import { GeoAnalyticsTables } from "@/components/analytics/geo-analytics-tables";
+import { AnalyticsOffNotice } from "@/components/analytics/analytics-off-notice";
 import { PageHeader } from "@/components/layout/page-header";
 import { StatCard } from "@/components/layout/stat-card";
 import { FadeIn } from "@/components/motion/fade-in";
@@ -66,11 +67,12 @@ export default async function OrganizationAnalyticsPage({
         description="Geo insights from widget visitors and sessions"
         backHref={`/organizations/${orgId}`}
         breadcrumbs={[
-          { label: "Organizations", href: "/organizations" },
+          { label: "Projects", href: "/organizations" },
           { label: organization.name, href: `/organizations/${orgId}` },
           { label: "Analytics" },
         ]}
       />
+      {organization.analytics_enabled === false && <AnalyticsOffNotice orgId={orgId} />}
 
       <div className="grid gap-3 sm:grid-cols-3">
         <StatCard

@@ -1,12 +1,15 @@
-import { getSystemSetting } from "@/lib/billing/usage";
+import { getSystemSetting } from "@/lib/system/settings";
 
-const FALLBACK_SUPPORT_EMAIL = "anshdubey3443@gmail.com";
-
-export async function getSupportEmail(): Promise<string> {
+/**
+ * The team's support address from Admin → Platform (or SUPPORT_EMAIL), or
+ * null when neither is set. Admin alert emails are copied to it.
+ */
+export async function getSupportEmail(): Promise<string | null> {
   const raw = await getSystemSetting<unknown>("support_email", null);
   if (typeof raw === "string") {
     const trimmed = raw.replace(/"/g, "").trim();
     if (trimmed.includes("@")) return trimmed;
   }
-  return process.env.SUPPORT_EMAIL ?? FALLBACK_SUPPORT_EMAIL;
+  const fromEnv = process.env.SUPPORT_EMAIL?.trim();
+  return fromEnv && fromEnv.includes("@") ? fromEnv : null;
 }

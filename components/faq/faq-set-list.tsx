@@ -10,6 +10,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import type { FaqSet } from "@/types";
+import { formatStableDate } from "@/lib/format/date";
 
 type FaqSetListProps = {
   orgId: string;
@@ -40,7 +41,7 @@ export function FaqSetList({ orgId, faqSets }: FaqSetListProps) {
                 <CardTitle className="truncate text-base">{faqSet.title}</CardTitle>
                 <CardDescription>
                   {faqSet.faq_count} FAQ{faqSet.faq_count !== 1 ? "s" : ""} ·{" "}
-                  {new Date(faqSet.created_at).toLocaleDateString()}
+                  {formatStableDate(faqSet.created_at)}
                 </CardDescription>
               </div>
               <div className="flex shrink-0 items-center gap-2">

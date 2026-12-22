@@ -1,5 +1,6 @@
 "use server";
 
+import { listAccessibleOrgIds } from "@/lib/api/auth";
 import { createClient } from "@/lib/supabase/server";
 import { queryKnowledgePages } from "@/lib/knowledge/query-pages";
 import { escapeIlikePattern } from "@/lib/validations/knowledge";
@@ -122,20 +123,8 @@ export async function searchKnowledgeGlobal(
   }
 
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) return [];
-
-  const { data: memberships } = await supabase
-    .from("organization_members")
-    .select("organization_id")
-    .eq("user_id", user.id);
-
-  if (!memberships?.length) return [];
-
-  const orgIds = memberships.map((m) => m.organization_id);
+  const orgIds = await listAccessibleOrgIds();
+  if (orgIds.length === 0) return [];
   const jobs = await getJobsForOrganizations(orgIds);
   const jobIds = jobs.map((job) => job.id);
   if (jobIds.length === 0) return [];
@@ -160,20 +149,8 @@ export async function getRecentKnowledgePages(
   limit = 8
 ): Promise<KnowledgePage[]> {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) return [];
-
-  const { data: memberships, error: membershipError } = await supabase
-    .from("organization_members")
-    .select("organization_id")
-    .eq("user_id", user.id);
-
-  if (membershipError || !memberships?.length) return [];
-
-  const orgIds = memberships.map((membership) => membership.organization_id);
+  const orgIds = await listAccessibleOrgIds();
+  if (orgIds.length === 0) return [];
   const jobs = await getJobsForOrganizations(orgIds);
   const jobIds = jobs.map((job) => job.id);
   if (jobIds.length === 0) return [];
@@ -194,20 +171,7 @@ export async function getRecentKnowledgePages(
 
 export async function getKnowledgeStats(): Promise<KnowledgeStats> {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
-    return { totalPages: 0, totalSources: 0, organizationCount: 0 };
-  }
-
-  const { data: memberships } = await supabase
-    .from("organization_members")
-    .select("organization_id")
-    .eq("user_id", user.id);
-
-  const orgIds = memberships?.map((membership) => membership.organization_id) ?? [];
+  const orgIds = await listAccessibleOrgIds();
   if (orgIds.length === 0) {
     return { totalPages: 0, totalSources: 0, organizationCount: 0 };
   }

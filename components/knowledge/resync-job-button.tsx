@@ -4,7 +4,6 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { RefreshCw } from "lucide-react";
 
-import { useUsageLimitModal } from "@/components/billing/use-usage-limit-modal";
 import { Button } from "@/components/ui/button";
 
 type ResyncJobButtonProps = {
@@ -19,7 +18,6 @@ export function ResyncJobButton({
   disabled,
 }: ResyncJobButtonProps) {
   const router = useRouter();
-  const { modal, handleApiResponse } = useUsageLimitModal();
   const [pending, setPending] = useState(false);
 
   async function handleResync() {
@@ -34,9 +32,6 @@ export function ResyncJobButton({
         { method: "POST" }
       );
 
-      if (await handleApiResponse(response)) {
-        return;
-      }
 
       if (!response.ok) {
         const data = await response.json();
@@ -54,7 +49,6 @@ export function ResyncJobButton({
 
   return (
     <>
-      {modal}
       <Button
         type="button"
         variant="outline"

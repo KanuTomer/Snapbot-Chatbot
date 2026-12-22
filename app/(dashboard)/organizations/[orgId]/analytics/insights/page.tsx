@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { HelpCircle, Megaphone, RotateCcw, SmilePlus } from "lucide-react";
 
 import { ConversationInsightsView } from "@/components/analytics/conversation-insights";
+import { AnalyticsOffNotice } from "@/components/analytics/analytics-off-notice";
 import { PageHeader } from "@/components/layout/page-header";
 import { StatCard } from "@/components/layout/stat-card";
 import { FadeIn } from "@/components/motion/fade-in";
@@ -38,11 +39,12 @@ export default async function ConversationInsightsPage({ params }: InsightsPageP
         description="Aggregated questions, intent, sentiment, and campaign signal across all visitors"
         backHref={`/organizations/${orgId}`}
         breadcrumbs={[
-          { label: "Organizations", href: "/organizations" },
+          { label: "Projects", href: "/organizations" },
           { label: organization.name, href: `/organizations/${orgId}` },
           { label: "Insights" },
         ]}
       />
+      {organization.analytics_enabled === false && <AnalyticsOffNotice orgId={orgId} />}
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard

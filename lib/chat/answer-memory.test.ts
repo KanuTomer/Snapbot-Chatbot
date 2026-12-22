@@ -48,6 +48,28 @@ describe("orchestrated current-chat memory", () => {
     expect(deltas.join("")).toBe(result.response.answer);
   });
 
+  it("acknowledges a contact preference statement without retrieval or a no-answer", async () => {
+    mocks.searchSimilarChunks.mockClear();
+    const result = await executeChatAnswer("org-1", "Please email me only, don't call or WhatsApp.", {
+      conversationState: {
+        ...state,
+        contactPreference: { email: "unknown", phone: "unknown", whatsapp: "unknown", noContact: false },
+      },
+      conversationMemory: { turns: [] },
+      onDelta: () => {},
+    });
+
+    expect(mocks.searchSimilarChunks).not.toHaveBeenCalled();
+    expect(result.response.kind).toBe("answer");
+    expect(result.response.answer).toBe("Noted — we'll only contact you by email.");
+    expect(result.contactAsk).toBe(false);
+    expect(result.stateUpdate?.contactPreference).toMatchObject({
+      email: "allowed",
+      phone: "declined",
+      whatsapp: "declined",
+    });
+  });
+
   it("returns prior public sources locally without a retrieval round trip", async () => {
     const result = await executeChatAnswer("org-1", "What source supports that?", {
       conversationState: state,

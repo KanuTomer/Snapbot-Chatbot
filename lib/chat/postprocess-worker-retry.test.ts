@@ -6,6 +6,7 @@ const callAdminRpc = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/chat/postprocess", () => ({
   CHAT_POSTPROCESS_STAGES: ["history", "cache", "retrieval", "qualification"],
   isChatPostprocessPayload: () => true,
+  postprocessAnalyticsEnabled: async () => true,
   processChatPostprocessStage: processStage,
 }));
 

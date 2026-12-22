@@ -1,8 +1,9 @@
+/** A project's Pages view (Knowledge → Pages), optionally filtered by a search. */
 export function orgKnowledgeHref(orgId: string, query?: string): string {
   const params = new URLSearchParams();
-  params.set("orgId", orgId);
   if (query?.trim()) {
     params.set("query", query.trim());
   }
-  return `/knowledge?${params.toString()}`;
+  const search = params.toString();
+  return `/organizations/${orgId}/knowledge${search ? `?${search}` : ""}`;
 }

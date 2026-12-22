@@ -1,5 +1,9 @@
-import { GoogleGenerativeAI } from "@google/generative-ai";
-
+import {
+  readGeminiUsage,
+  recordAiUsage,
+  type AiUsageTag,
+} from "@/lib/ai-usage/record";
+import { chatThinkingConfig, createGenAIClient } from "@/lib/gemini/genai-client";
 import {
   getQualificationMaxContextTurns,
   getQualificationModel,
@@ -100,23 +104,26 @@ ${context.answer}`;
 
 export async function generateQualificationAnalysis(
   context: QualificationTurnContext,
-  apiKey?: string
+  apiKey?: string,
+  usageTag?: AiUsageTag
 ): Promise<{ analysis: QualificationAnalysis; model: string }> {
   const model = getQualificationModel();
 
   try {
-    const genAI = new GoogleGenerativeAI(
+    const ai = createGenAIClient(
       requireProvidedApiKey(apiKey, GEMINI_KEY_REQUIRED)
     );
-    const generativeModel = genAI.getGenerativeModel({
+
+    const result = await ai.models.generateContent({
       model,
-      generationConfig: {
+      contents: buildPrompt(context),
+      config: {
         responseMimeType: "application/json",
+        thinkingConfig: chatThinkingConfig(model),
       },
     });
-
-    const result = await generativeModel.generateContent(buildPrompt(context));
-    const text = result.response.text();
+    recordAiUsage(usageTag, readGeminiUsage(model, result));
+    const text = result.text ?? "";
     const parsed = qualificationAnalysisSchema.parse(JSON.parse(text));
 
     return { analysis: parsed, model };

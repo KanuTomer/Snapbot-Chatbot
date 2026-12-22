@@ -3,8 +3,6 @@ import { notFound } from "next/navigation";
 import { Palette } from "lucide-react";
 
 import { getOrganizationById } from "@/lib/actions/organization";
-import { planAllowsWhiteLabel } from "@/lib/billing/plan-features";
-import { getBillingUserForOrg, getSubscription } from "@/lib/billing/usage";
 import {
   getPublishedSuggestedFaqs,
   getWidgetSettings,
@@ -44,14 +42,8 @@ export default async function WidgetSettingsPage({
   const canManage =
     organization.role === "owner" || organization.role === "admin";
 
-  let canWhiteLabel = false;
-  try {
-    const billingUserId = await getBillingUserForOrg(orgId);
-    const sub = await getSubscription(billingUserId);
-    canWhiteLabel = Boolean(sub && planAllowsWhiteLabel(sub.plan));
-  } catch {
-    canWhiteLabel = false;
-  }
+  // Branding is available to every organization (no plan gate).
+  const canWhiteLabel = true;
 
   return (
     <FadeIn className="space-y-6">
@@ -60,7 +52,7 @@ export default async function WidgetSettingsPage({
         description={organization.name}
         backHref={`/organizations/${orgId}`}
         breadcrumbs={[
-          { label: "Organizations", href: "/organizations" },
+          { label: "Projects", href: "/organizations" },
           { label: organization.name, href: `/organizations/${orgId}` },
           { label: "Widget" },
         ]}

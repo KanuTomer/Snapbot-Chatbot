@@ -11,6 +11,7 @@ import {
 import { notFound } from "next/navigation";
 
 import { QualificationAnalyticsView } from "@/components/analytics/qualification-analytics";
+import { AnalyticsOffNotice } from "@/components/analytics/analytics-off-notice";
 import { PageHeader } from "@/components/layout/page-header";
 import { StatCard } from "@/components/layout/stat-card";
 import { FadeIn } from "@/components/motion/fade-in";
@@ -86,11 +87,12 @@ export default async function QualificationAnalyticsPage({
         description="Qualification turns, lead scores, and visitor buying signals"
         backHref={`/organizations/${orgId}`}
         breadcrumbs={[
-          { label: "Organizations", href: "/organizations" },
+          { label: "Projects", href: "/organizations" },
           { label: organization.name, href: `/organizations/${orgId}` },
           { label: "Lead intelligence" },
         ]}
       />
+      {organization.analytics_enabled === false && <AnalyticsOffNotice orgId={orgId} />}
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-7">
         <StatCard

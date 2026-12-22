@@ -3,9 +3,16 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Copy, MessageCircle, Palette, RefreshCw } from "lucide-react";
+import { BookOpen, Copy, MessageCircle, Palette, RefreshCw } from "lucide-react";
 
 import { generateWidgetKey } from "@/lib/actions/widget";
+import {
+  buildEmbedSnippets,
+  EMBED_FRAMEWORK_HINTS,
+  EMBED_FRAMEWORK_LABELS,
+  EMBED_FRAMEWORKS,
+  type EmbedFramework,
+} from "@/lib/widget/embed-snippets";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,12 +23,20 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
+import { cn } from "@/lib/utils";
 
 type WidgetEmbedCardProps = {
   orgId: string;
+  /** The Site ID (stored as the organization's widget key). */
   widgetKey: string | null;
   appUrl: string;
   canManage: boolean;
+  /** Rotating cuts off every installed copy, so only staff admins can. */
+  canRotate?: boolean;
+  /** Approved website addresses. The install code stays hidden until one is saved. */
+  approvedOrigins: string[];
+  /** Hide the link to the Integration page when already on it. */
+  showGuideLink?: boolean;
 };
 
 export function WidgetEmbedCard({
@@ -29,20 +44,31 @@ export function WidgetEmbedCard({
   widgetKey,
   appUrl,
   canManage,
+  canRotate = false,
+  approvedOrigins,
+  showGuideLink = true,
 }: WidgetEmbedCardProps) {
   const router = useRouter();
   const [key, setKey] = useState(widgetKey);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<string | null>(null);
+  const [framework, setFramework] = useState<EmbedFramework>("html");
 
-  const embedScript = key
-    ? "<" +
-      `script src="${appUrl}/widget.js" data-org-id="${orgId}" data-widget-key="${key}"><` +
-      "/script>"
-    : "";
+  const integrationHref = `/organizations/${orgId}/integration`;
+  const hasDomain = approvedOrigins.length > 0;
+  const snippets = key ? buildEmbedSnippets({ appUrl, orgId, siteId: key }) : null;
 
   async function handleGenerate() {
+    if (
+      key &&
+      !window.confirm(
+        "Rotate the Site ID? The current ID stops working at once: every website using it must be updated with the new install code."
+      )
+    ) {
+      return;
+    }
+
     setError(null);
     setPending(true);
 
@@ -55,17 +81,16 @@ export function WidgetEmbedCard({
       setKey(result.data.widgetKey);
       router.refresh();
     } catch {
-      setError("Failed to generate widget key");
+      setError("Failed to create a Site ID");
     } finally {
       setPending(false);
     }
   }
 
-  async function handleCopy() {
-    if (!embedScript) return;
-    await navigator.clipboard.writeText(embedScript);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  async function handleCopy(label: string, value: string) {
+    await navigator.clipboard.writeText(value);
+    setCopied(label);
+    setTimeout(() => setCopied(null), 2000);
   }
 
   return (
@@ -76,7 +101,8 @@ export function WidgetEmbedCard({
           Chat widget
         </CardTitle>
         <CardDescription>
-          Embed the chatbot on any website with a single script tag
+          Install the chatbot on a website with one script tag. The Site ID is public: it only
+          works on the approved website addresses.
         </CardDescription>
       </CardHeader>
       <Separator />
@@ -90,26 +116,90 @@ export function WidgetEmbedCard({
         {!key ? (
           <div className="space-y-3">
             <p className="text-sm text-muted-foreground">
-              Generate a widget key to enable embedding on external sites.
+              Create a Site ID to install the chat widget on a website.
             </p>
             {canManage && (
               <Button onClick={handleGenerate} disabled={pending}>
                 <RefreshCw className={`size-4 ${pending ? "animate-spin" : ""}`} />
-                {pending ? "Generating..." : "Generate widget key"}
+                {pending ? "Creating..." : "Create Site ID"}
               </Button>
             )}
           </div>
         ) : (
-          <div className="space-y-3">
-            <p className="text-sm font-medium">Embed code</p>
-            <pre className="overflow-x-auto rounded-lg border bg-muted p-3 text-xs">
-              {embedScript}
-            </pre>
+          <div className="space-y-4">
+            <div className="space-y-1">
+              <p className="text-sm font-medium">Site ID</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <code className="min-w-0 max-w-full rounded-md border bg-muted px-2 py-1 text-xs break-all">{key}</code>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => handleCopy("site-id", key)}
+                >
+                  <Copy className="size-4" />
+                  {copied === "site-id" ? "Copied!" : "Copy"}
+                </Button>
+              </div>
+            </div>
+
+            {!hasDomain ? (
+              <Alert>
+                <AlertDescription>
+                  Add the website address the chat will run on before installing. The widget
+                  only loads on approved addresses.{" "}
+                  <Link href={integrationHref} className="font-medium underline">
+                    Add a website address
+                  </Link>
+                </AlertDescription>
+              </Alert>
+            ) : (
+              snippets && (
+                <div className="space-y-2">
+                  <p className="text-sm font-medium">Install code</p>
+                  <div className="flex flex-wrap gap-1" role="tablist">
+                    {EMBED_FRAMEWORKS.map((option) => (
+                      <button
+                        key={option}
+                        type="button"
+                        role="tab"
+                        aria-selected={framework === option}
+                        onClick={() => setFramework(option)}
+                        className={cn(
+                          "rounded-md px-3 py-1 text-xs transition-colors",
+                          framework === option
+                            ? "bg-muted font-medium text-foreground"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        {EMBED_FRAMEWORK_LABELS[option]}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {EMBED_FRAMEWORK_HINTS[framework]}
+                  </p>
+                  <pre className="overflow-x-auto rounded-lg border bg-muted p-3 text-xs">
+                    {snippets[framework]}
+                  </pre>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleCopy("snippet", snippets[framework])}
+                  >
+                    <Copy className="size-4" />
+                    {copied === "snippet" ? "Copied!" : "Copy install code"}
+                  </Button>
+                </div>
+              )
+            )}
+
             <div className="flex flex-wrap gap-2">
-              <Button variant="outline" size="sm" onClick={handleCopy}>
-                <Copy className="size-4" />
-                {copied ? "Copied!" : "Copy embed code"}
-              </Button>
+              {showGuideLink && (
+                <Button variant="outline" size="sm" render={<Link href={integrationHref} />}>
+                  <BookOpen className="size-4" />
+                  Integration guide
+                </Button>
+              )}
               <Button
                 variant="outline"
                 size="sm"
@@ -118,7 +208,7 @@ export function WidgetEmbedCard({
                 <Palette className="size-4" />
                 Widget settings
               </Button>
-              {canManage && (
+              {canRotate && (
                 <Button
                   variant="outline"
                   size="sm"
@@ -126,7 +216,7 @@ export function WidgetEmbedCard({
                   disabled={pending}
                 >
                   <RefreshCw className={`size-4 ${pending ? "animate-spin" : ""}`} />
-                  Regenerate key
+                  Rotate Site ID
                 </Button>
               )}
             </div>

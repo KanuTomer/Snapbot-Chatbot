@@ -42,7 +42,7 @@ export default async function QualificationVisitorPage({ params }: PageProps) {
         description={visitorId}
         backHref={`/organizations/${orgId}/analytics/qualification`}
         breadcrumbs={[
-          { label: "Organizations", href: "/organizations" },
+          { label: "Projects", href: "/organizations" },
           { label: organization.name, href: `/organizations/${orgId}` },
           { label: "Lead intelligence", href: `/organizations/${orgId}/analytics/qualification` },
           { label: "Visitor detail" },

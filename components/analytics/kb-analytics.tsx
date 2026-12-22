@@ -80,7 +80,9 @@ export function KbAnalyticsView({ insights }: Props) {
           <CardContent>
             {insights.unusedPages.length === 0 ? (
               <p className="text-sm text-muted-foreground">
-                Every page has been retrieved recently.
+                {insights.mostUsedPages.length === 0
+                  ? "No retrievals logged yet."
+                  : "Every page has been retrieved recently."}
               </p>
             ) : (
               <div className="space-y-2">
@@ -209,7 +211,7 @@ export function KbAnalyticsView({ insights }: Props) {
         <CardContent>
           {insights.missingDocumentationSuggestions.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              No suggestions yet — knowledge base is covering visitor questions well.
+              No suggestions yet. They appear once unanswered questions are logged.
             </p>
           ) : (
             <ul className="space-y-2">

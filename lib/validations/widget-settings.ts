@@ -3,8 +3,10 @@ import { z } from "zod";
 import { isWidgetIconPreset } from "@/lib/widget/icons";
 import { WIDGET_THEME_IDS } from "@/lib/widget/themes";
 import { normalizeApprovedWidgetOrigin } from "@/lib/widget/approved-origins";
+import { isWidgetOpenAnimation } from "@/lib/widget/constants";
 
 export const CHAT_MODEL_IDS = [
+  "gemini-3.1-flash-lite",
   "gemini-3.5-flash-lite",
   "gemini-3.6-flash",
   "gemini-2.5-flash",
@@ -55,6 +57,12 @@ export const updateWidgetSettingsSchema = z
     poweredByText: z.string().max(40).nullable().optional(),
     poweredByUrl: z.union([z.string().url("Invalid URL"), z.null()]).optional(),
     customColors: widgetThemeColorsSchema.nullable().optional(),
+    colorMode: z.enum(["fixed", "auto"]).optional(),
+    darkColors: widgetThemeColorsSchema.nullable().optional(),
+    openAnimation: z
+      .string()
+      .refine(isWidgetOpenAnimation, "Choose a supported opening animation")
+      .optional(),
     approvedOrigins: z
       .array(
         z
@@ -67,6 +75,8 @@ export const updateWidgetSettingsSchema = z
       )
       .max(25, "A maximum of 25 approved origins is supported")
       .optional(),
+    /** The `updatedAt` the page loaded; see lib/utils/stale-save.ts. */
+    expectedUpdatedAt: z.string().max(64).nullable().optional(),
   })
   .superRefine((data, ctx) => {
     if (data.theme === "custom" && !data.customColors) {

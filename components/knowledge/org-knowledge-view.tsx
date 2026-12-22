@@ -39,11 +39,10 @@ export async function OrgKnowledgeView({
   return (
     <>
       <PageHeader
-        title="Knowledge Base"
-        description={`${organization.name} · ${pages.length} page${pages.length !== 1 ? "s" : ""}${query ? ` matching "${query}"` : ""}`}
-        backHref={`/organizations/${orgId}`}
+        title="Pages"
+        description={`${pages.length} page${pages.length !== 1 ? "s" : ""}${query ? ` matching "${query}"` : ""}`}
         breadcrumbs={[
-          { label: "Organizations", href: "/organizations" },
+          { label: "Projects", href: "/organizations" },
           { label: organization.name, href: `/organizations/${orgId}` },
           { label: "Knowledge" },
         ]}

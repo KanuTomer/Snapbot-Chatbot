@@ -3,6 +3,7 @@
 import { randomBytes } from "crypto";
 import { revalidatePath } from "next/cache";
 
+import { getOrgAccess } from "@/lib/api/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { getTelegramBotUsername } from "@/lib/notifications/telegram";
@@ -30,23 +31,29 @@ async function requireOrgAdmin(
 
   if (!user) return null;
 
-  const { data } = await supabase
-    .from("organization_members")
-    .select("role")
-    .eq("organization_id", orgId)
-    .eq("user_id", user.id)
-    .maybeSingle();
+  const access = await getOrgAccess(orgId);
+  if (!access) return null;
 
-  if (!data || !["owner", "admin"].includes(data.role)) {
-    return null;
-  }
-
-  return { userId: user.id, role: data.role };
+  return { userId: user.id, role: access.role };
 }
 
+/**
+ * Integration status, including the pending connect link whose token can bind
+ * a Telegram chat, so it is only returned to org owners and admins.
+ */
 export async function getTelegramIntegrationStatus(
   orgId: string
 ): Promise<TelegramIntegrationStatus> {
+  if (!(await requireOrgAdmin(orgId))) {
+    return {
+      isActive: false,
+      notifyThreshold: "hot",
+      botUsername: null,
+      pendingConnectUrl: null,
+      pendingConnectExpiresAt: null,
+    };
+  }
+
   const admin = createAdminClient();
   const { data } = await admin
     .from("telegram_integrations")

@@ -60,3 +60,6 @@ yarn-error.log*
 supabase/.temp/
 supabase/.branches/
 supabase/.env
+
+# Conversation eval transcripts (may contain live knowledge excerpts)
+/evals/chat/results/

@@ -306,10 +306,13 @@ export async function getQualificationAnalytics(
     .sort((a, b) => b.score - a.score)
     .slice(0, 100);
 
+  const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
   const heatmapMap = new Map<string, number>();
   for (const message of messages ?? []) {
-    const date = new Date(message.created_at);
-    if (Number.isNaN(date.getTime())) continue;
+    const time = new Date(message.created_at).getTime();
+    if (Number.isNaN(time)) continue;
+    // Bucket in IST (UTC+05:30, no daylight saving).
+    const date = new Date(time + IST_OFFSET_MS);
     const weekday = date.getUTCDay();
     const hour = date.getUTCHours();
     const key = `${weekday}-${hour}`;

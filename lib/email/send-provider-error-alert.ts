@@ -1,3 +1,4 @@
+import { escapeHtml, sendEmail } from "@/lib/email/send-email";
 import type { ApiProvider } from "@/types";
 
 export type ProviderErrorAlertPayload = {
@@ -78,35 +79,31 @@ export function buildProviderErrorAlertHtml(
   `;
 }
 
+/**
+ * Emails the alert to `recipients` (the active staff admins, plus
+ * PROVIDER_ALERT_EMAIL when set). Nothing is sent without recipients or
+ * without email being set up.
+ */
 export async function sendProviderErrorAlert(
   payload: ProviderErrorAlertPayload,
+  recipients: string[],
 ): Promise<{ ok: boolean; devMode?: boolean; error?: string }> {
-  const apiKey = process.env.RESEND_API_KEY?.trim();
-  const from = process.env.EMAIL_FROM ?? "SnapBot <onboarding@resend.dev>";
-  const to = process.env.PROVIDER_ALERT_EMAIL?.trim();
-
-  if (!apiKey || !to) {
-    return {
-      ok: false,
-      devMode: true,
-      error: "Provider alerting is not configured",
-    };
+  const to = [...recipients, process.env.PROVIDER_ALERT_EMAIL?.trim() ?? ""].filter(Boolean);
+  if (to.length === 0) {
+    return { ok: false, devMode: true, error: "Provider alerting is not configured" };
   }
 
   const operation = safeMetadata(payload.operation, "unknown");
-  const subject = `[SnapBot] ${payload.provider} error — ${operation}`;
-  const html = buildProviderErrorAlertHtml(payload);
-  const response = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ from, to: [to], subject, html }),
+  const result = await sendEmail({
+    to,
+    subject: `[SnapBot] ${payload.provider} error — ${operation}`,
+    html: buildProviderErrorAlertHtml(payload),
   });
-
-  if (!response.ok) {
-    console.error(`[provider-error-alert] Resend API returned ${response.status}`);
+  if (result.skipped) {
+    return { ok: false, devMode: true, error: "Provider alerting is not configured" };
+  }
+  if (!result.ok) {
+    console.error(`[provider-error-alert] ${result.error}`);
     return { ok: false, error: "Failed to send provider error alert" };
   }
 
@@ -116,10 +113,3 @@ export async function sendProviderErrorAlert(
   return { ok: true };
 }
 
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}

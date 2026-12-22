@@ -1,3 +1,4 @@
+import { isOrgAnalyticsEnabled } from "@/lib/analytics/org-switch";
 import { setCachedAnswer } from "@/lib/chat/answer-cache";
 import type { ChatPostprocessPayload } from "@/lib/chat/answer";
 import { persistChunkRetrievalLog } from "@/lib/chat/retrieval-log";
@@ -29,10 +30,32 @@ export function isChatPostprocessPayload(
   );
 }
 
+/** Stages that only exist for analytics; the org's switch turns them off. */
+const ANALYTICS_STAGES: ReadonlySet<ChatPostprocessStage> = new Set([
+  "history",
+  "retrieval",
+  "qualification",
+]);
+
+/**
+ * The switch as it was when the turn ran. Jobs queued before the field
+ * existed read the org's current setting instead.
+ */
+export async function postprocessAnalyticsEnabled(
+  payload: ChatPostprocessPayload
+): Promise<boolean> {
+  return payload.analyticsEnabled ?? (await isOrgAnalyticsEnabled(payload.orgId));
+}
+
+export function isAnalyticsStage(stage: ChatPostprocessStage): boolean {
+  return ANALYTICS_STAGES.has(stage);
+}
+
 export async function processChatPostprocessStage(
   stage: ChatPostprocessStage,
   payload: ChatPostprocessPayload
 ): Promise<void> {
+  if (isAnalyticsStage(stage) && !(await postprocessAnalyticsEnabled(payload))) return;
   switch (stage) {
     case "history":
       if (!isChatHistoryEnabled()) return;
@@ -62,7 +85,6 @@ export async function processChatPostprocessStage(
         orgId: payload.orgId,
         question: payload.question,
         answer: payload.response.answer,
-        billingUserId: payload.billingUserId,
         history: payload.history,
       });
       return;

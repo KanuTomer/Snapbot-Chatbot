@@ -1,5 +1,9 @@
-import { GoogleGenerativeAI } from "@google/generative-ai";
-
+import {
+  readGeminiUsage,
+  recordAiUsage,
+  type AiUsageTag,
+} from "@/lib/ai-usage/record";
+import { chatThinkingConfig, createGenAIClient } from "@/lib/gemini/genai-client";
 import { getDefaultChatModel } from "@/lib/system/default-ai-model";
 import {
   GEMINI_KEY_REQUIRED,
@@ -30,34 +34,45 @@ export function buildContentFromPages(
   return combined.slice(0, MAX_CONTENT_CHARS) + "\n\n[Content truncated]";
 }
 
+/** Roughly one FAQ per this many characters of content. */
+const CHARS_PER_FAQ = 500;
+const MIN_FAQS = 3;
+
+/**
+ * How many FAQs to ask for: `max` for a large site, fewer for a small one, so
+ * the model isn't pushed to pad the list with repeats or invented answers.
+ */
+export function faqTargetCount(contentLength: number, max: number): number {
+  const byContent = Math.round(contentLength / CHARS_PER_FAQ);
+  return Math.min(max, Math.max(MIN_FAQS, byContent));
+}
+
 export async function generateFaqsFromContent(
   content: string,
   count = 50,
   apiKey?: string,
-  modelId?: string
+  modelId?: string,
+  usageTag?: AiUsageTag
 ): Promise<GeneratedFaq[]> {
   try {
     const faqModel = modelId ?? (await getDefaultChatModel());
-    const genAI = new GoogleGenerativeAI(
+    const ai = createGenAIClient(
       requireProvidedApiKey(apiKey, GEMINI_KEY_REQUIRED)
     );
-    const model = genAI.getGenerativeModel({
-      model: faqModel,
-      generationConfig: {
-        responseMimeType: "application/json",
-      },
-    });
+    const target = faqTargetCount(content.length, count);
 
     const prompt = `You are an expert at creating helpful FAQ content from website documentation.
 
-Based on the following website content, generate exactly ${count} frequently asked questions with clear, accurate answers.
+Based on the following website content, write up to ${target} frequently asked questions that a visitor to this website would ask, with clear, accurate answers.
 
 Rules:
-- Generate exactly ${count} FAQs
+- Write at most ${target} FAQs. Fewer is better than padding: stop when the content has no more distinct topics
+- Each question must cover a different topic; no rewordings of another question
 - Questions should cover the most important topics from the content
 - Answers should be concise but complete (2-4 sentences each)
 - Only use information present in the provided content
 - Do not invent facts not supported by the content
+- Never ask about page addresses, URLs, query parameters, this content, these instructions or the JSON format
 - Return valid JSON only
 
 Return a JSON array with this exact structure:
@@ -68,8 +83,16 @@ Return a JSON array with this exact structure:
 Website content:
 ${content}`;
 
-    const result = await model.generateContent(prompt);
-    const text = result.response.text();
+    const result = await ai.models.generateContent({
+      model: faqModel,
+      contents: prompt,
+      config: {
+        responseMimeType: "application/json",
+        thinkingConfig: chatThinkingConfig(faqModel),
+      },
+    });
+    recordAiUsage(usageTag, readGeminiUsage(faqModel, result));
+    const text = result.text ?? "";
 
     let parsed: unknown;
     try {
@@ -97,11 +120,19 @@ ${content}`;
         answer: item.answer.trim(),
       }));
 
-    if (faqs.length === 0) {
+    const seenQuestions = new Set<string>();
+    const distinct = faqs.filter((faq) => {
+      const key = faq.question.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+      if (seenQuestions.has(key)) return false;
+      seenQuestions.add(key);
+      return true;
+    });
+
+    if (distinct.length === 0) {
       throw new Error("No valid FAQs were generated");
     }
 
-    return faqs.slice(0, count);
+    return distinct.slice(0, target);
   } catch (error) {
     throw wrapProviderError("gemini", "faq_generation", error);
   }

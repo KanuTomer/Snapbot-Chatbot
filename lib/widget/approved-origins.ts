@@ -41,6 +41,16 @@ export function normalizeApprovedWidgetOrigins(values: string[]): string[] {
   return [...output];
 }
 
+/** Keeps the records whose origin is still covered by an approved address. */
+export function filterSeenToApproved<T extends { origin: string }>(
+  rows: T[],
+  approvedPatterns: string[]
+): T[] {
+  return rows.filter((row) =>
+    approvedPatterns.some((pattern) => approvedWidgetOriginMatches(row.origin, pattern))
+  );
+}
+
 export function approvedWidgetOriginMatches(
   requestOrigin: string,
   approvedPattern: string

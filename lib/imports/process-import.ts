@@ -6,12 +6,6 @@ import {
   extractPageUrl,
   type FirecrawlPage,
 } from "@/lib/firecrawl/client";
-import {
-  recordUsageAndCredits,
-} from "@/lib/billing/enforcement";
-import {
-  getBillingUserForOrg,
-} from "@/lib/billing/usage";
 import { parseUploadedFile } from "@/lib/imports/parse-file";
 import { resolveApiKey } from "@/lib/providers/resolver";
 import { isProviderError } from "@/lib/providers/provider-error";
@@ -29,53 +23,82 @@ type PageRecord = {
   markdown_content: string | null;
 };
 
+/**
+ * One record per distinct page. A crawl can return the same page more than
+ * once (the same URL, or the same text under another address); keeping the
+ * copies only repeats chunks and sources in answers.
+ */
 function buildPageRecords(
   jobId: string,
   pages: FirecrawlPage[]
 ): PageRecord[] {
-  return pages
-    .map((page) => {
-      const url = extractPageUrl(page.metadata);
-      if (!url) return null;
+  const seenUrls = new Set<string>();
+  const seenContent = new Set<string>();
+  const records: PageRecord[] = [];
 
-      return {
-        import_job_id: jobId,
-        title: extractPageTitle(page.metadata?.title),
-        url,
-        markdown_content: page.markdown ?? null,
-      };
-    })
-    .filter((record): record is PageRecord => record !== null);
+  for (const page of pages) {
+    const url = extractPageUrl(page.metadata);
+    if (!url || seenUrls.has(url)) continue;
+
+    const content = page.markdown?.trim() ?? "";
+    if (content && seenContent.has(content)) continue;
+
+    seenUrls.add(url);
+    if (content) seenContent.add(content);
+    records.push({
+      import_job_id: jobId,
+      title: extractPageTitle(page.metadata?.title),
+      url,
+      markdown_content: page.markdown ?? null,
+    });
+  }
+
+  return records;
 }
 
-async function saveImportedPages(
-  jobId: string,
-  pageRecords: PageRecord[],
-  replaceExisting: boolean
-): Promise<void> {
+async function listImportedPageIds(jobId: string): Promise<string[]> {
   const supabase = await createClient();
 
-  if (replaceExisting) {
-    const { error: deleteError } = await supabase
-      .from("imported_pages")
-      .delete()
-      .eq("import_job_id", jobId);
-
-    if (deleteError) {
-      throw new Error(deleteError.message);
-    }
-  }
-
-  if (pageRecords.length === 0) {
-    return;
-  }
-
-  const { error: insertError } = await supabase
+  const { data, error } = await supabase
     .from("imported_pages")
-    .insert(pageRecords);
+    .select("id")
+    .eq("import_job_id", jobId);
 
-  if (insertError) {
-    throw new Error(insertError.message);
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return (data ?? []).map((page) => page.id);
+}
+
+async function insertImportedPages(pageRecords: PageRecord[]): Promise<string[]> {
+  const supabase = await createClient();
+
+  const { data, error } = await supabase
+    .from("imported_pages")
+    .insert(pageRecords)
+    .select("id");
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return (data ?? []).map((page) => page.id);
+}
+
+/** Deleting pages cascades to their chunks (and invalidates cached answers). */
+async function deleteImportedPages(pageIds: string[]): Promise<void> {
+  if (pageIds.length === 0) return;
+
+  const supabase = await createClient();
+
+  const { error } = await supabase
+    .from("imported_pages")
+    .delete()
+    .in("id", pageIds);
+
+  if (error) {
+    throw new Error(error.message);
   }
 }
 
@@ -87,7 +110,7 @@ async function completeImportJob(
 ): Promise<void> {
   const supabase = await createClient();
 
-  await supabase
+  const { error } = await supabase
     .from("import_jobs")
     .update({
       status,
@@ -96,12 +119,21 @@ async function completeImportJob(
       completed_at: new Date().toISOString(),
     })
     .eq("id", jobId);
+
+  if (error) {
+    throw new Error(error.message);
+  }
 }
 
+/**
+ * Crawl, save and index a website import. A resync stages the new pages next
+ * to the existing ones and deletes the old pages only after the new ones are
+ * indexed, so a failed resync leaves the previous knowledge searchable. The
+ * job is marked completed only once its content is searchable.
+ */
 async function runImportJob(
   jobId: string,
-  replaceExisting: boolean,
-  usageAction: "crawl" | "resync"
+  replaceExisting: boolean
 ): Promise<void> {
   const supabase = await createClient();
 
@@ -115,16 +147,19 @@ async function runImportJob(
     throw new Error("Import job not found");
   }
 
-  const billingUserId = await getBillingUserForOrg(job.organization_id);
-  const firecrawlKey = await resolveApiKey(billingUserId, "firecrawl");
-  const geminiKey = await resolveApiKey(billingUserId, "gemini");
-
   await supabase
     .from("import_jobs")
     .update({ status: "processing", error_message: null })
     .eq("id", jobId);
 
+  // New pages of a resync that haven't replaced the old ones yet.
+  let stagedPageIds: string[] = [];
+  let previousPageIds: string[] = [];
+
   try {
+    const firecrawlKey = await resolveApiKey("firecrawl");
+    const geminiKey = await resolveApiKey("gemini");
+
     const pages = await crawlWebsite(job.source_url, firecrawlKey);
     const pageRecords = buildPageRecords(jobId, pages);
 
@@ -135,44 +170,65 @@ async function runImportJob(
       return;
     }
 
-    await saveImportedPages(jobId, pageRecords, replaceExisting);
-    await completeImportJob(jobId, pageRecords.length, "completed");
+    if (replaceExisting) previousPageIds = await listImportedPageIds(jobId);
+    const newPageIds = await insertImportedPages(pageRecords);
+    if (replaceExisting) stagedPageIds = newPageIds;
 
-    await recordUsageAndCredits(billingUserId, usageAction, {
-      orgId: job.organization_id,
-    });
-
+    let indexFailure: string | null = null;
     try {
-      await indexImportJob(jobId, geminiKey);
-      await recordUsageAndCredits(billingUserId, "index_pages", {
-        orgId: job.organization_id,
-        pageCount: pageRecords.length,
+      const chunkCount = await indexImportJob(jobId, geminiKey, {
+        pageIds: newPageIds,
       });
+      if (chunkCount === 0) {
+        indexFailure = "Indexing produced no searchable chunks";
+      }
     } catch (indexError) {
       if (isProviderError(indexError)) {
         await reportProviderErrorAwait({
           provider: indexError.provider,
           operation: indexError.operation,
           error: indexError,
-          userId: billingUserId,
           orgId: job.organization_id,
         });
       }
-      // Indexing failure should not fail the import job
+      indexFailure =
+        indexError instanceof Error ? indexError.message : "Indexing failed";
     }
+
+    if (indexFailure) {
+      if (replaceExisting) {
+        await deleteImportedPages(stagedPageIds);
+        stagedPageIds = [];
+        await completeImportJob(jobId, previousPageIds.length, "failed",
+          `${indexFailure}. The previous content is still active.`
+        );
+      } else {
+        await completeImportJob(jobId, newPageIds.length, "failed",
+          `${indexFailure}. The pages were saved; re-sync to try indexing again.`
+        );
+      }
+      return;
+    }
+
+    await deleteImportedPages(previousPageIds);
+    stagedPageIds = [];
+    await completeImportJob(jobId, newPageIds.length, "completed");
   } catch (error) {
     if (isProviderError(error)) {
       await reportProviderErrorAwait({
         provider: error.provider,
         operation: error.operation,
         error,
-        userId: billingUserId,
         orgId: job.organization_id,
       });
     }
+    if (stagedPageIds.length > 0) {
+      await deleteImportedPages(stagedPageIds).catch(() => undefined);
+    }
     const message =
       error instanceof Error ? error.message : "Unknown error during import";
-    await completeImportJob(jobId, 0, "failed", message);
+    // Without staged pages left, a resync's previous pages are still active.
+    await completeImportJob(jobId, previousPageIds.length, "failed", message);
   }
 }
 
@@ -194,7 +250,7 @@ export async function processImportJob(jobId: string): Promise<void> {
     return;
   }
 
-  await runImportJob(jobId, false, "crawl");
+  await runImportJob(jobId, false);
 }
 
 export async function resyncImportJob(jobId: string): Promise<void> {
@@ -220,7 +276,7 @@ export async function resyncImportJob(jobId: string): Promise<void> {
     throw new Error("Import job is already in progress");
   }
 
-  await runImportJob(jobId, true, "resync");
+  await runImportJob(jobId, true);
 }
 
 // ============================================================================
@@ -235,6 +291,7 @@ type FileImportJobRow = {
   file_path: string | null;
   file_type: ImportFileType | null;
   source_key: string | null;
+  created_at: string;
 };
 
 async function downloadUploadedFile(
@@ -268,32 +325,32 @@ async function markFileImportJobFailed(
 }
 
 /**
- * Re-upload replace: after the new page + chunks for `sourceKey` are fully
- * written and indexed, delete any *other* completed file import jobs with
- * the same organization + source_key. Deleting import_jobs cascades to
- * imported_pages and document_chunks, so old content only disappears once
- * the new content is safely in place (index-then-delete, never the reverse).
+ * Re-upload replace: once the new job's content is indexed, delete the
+ * *older* file import jobs with the same organization + source_key. Deleting
+ * import_jobs cascades to imported_pages and document_chunks, so old content
+ * only disappears once the new content is searchable. Only older jobs are
+ * deleted, so the newest upload wins and a newer replacement still in
+ * progress is never removed.
  */
 async function swapReplaceFileSource(
   admin: SupabaseClient<Database>,
   organizationId: string,
   sourceKey: string,
-  keepJobId: string
+  keepJob: { id: string; created_at: string }
 ): Promise<void> {
-  const { data: staleJobs } = await admin
+  const { error } = await admin
     .from("import_jobs")
-    .select("id")
+    .delete()
     .eq("organization_id", organizationId)
     .eq("source_type", "file")
     .eq("source_key", sourceKey)
-    .neq("id", keepJobId);
+    .neq("id", keepJob.id)
+    .lt("created_at", keepJob.created_at);
 
-  if (!staleJobs?.length) return;
-
-  await admin
-    .from("import_jobs")
-    .delete()
-    .in("id", staleJobs.map((staleJob) => staleJob.id));
+  if (error) {
+    // The new version is live either way; the old one stays until the next upload.
+    console.error("Failed to remove replaced file imports", keepJob.id, error.message);
+  }
 }
 
 export async function runFileImportJob(jobId: string): Promise<void> {
@@ -301,7 +358,7 @@ export async function runFileImportJob(jobId: string): Promise<void> {
 
   const { data: job, error: fetchError } = await admin
     .from("import_jobs")
-    .select("id, organization_id, source_type, source_url, file_path, file_type, source_key")
+    .select("id, organization_id, source_type, source_url, file_path, file_type, source_key, created_at")
     .eq("id", jobId)
     .single();
 
@@ -315,15 +372,14 @@ export async function runFileImportJob(jobId: string): Promise<void> {
     throw new Error("Import job is not a file import");
   }
 
-  const billingUserId = await getBillingUserForOrg(fileJob.organization_id);
-  const geminiKey = await resolveApiKey(billingUserId, "gemini");
-
   await admin
     .from("import_jobs")
     .update({ status: "processing", error_message: null })
     .eq("id", jobId);
 
   try {
+    const geminiKey = await resolveApiKey("gemini");
+
     const buffer = await downloadUploadedFile(admin, fileJob.file_path);
     const { content } = await parseUploadedFile(buffer, fileJob.file_type);
 
@@ -352,7 +408,41 @@ export async function runFileImportJob(jobId: string): Promise<void> {
       throw new Error(pageError?.message ?? "Failed to save imported file content");
     }
 
-    await admin
+    // A failed or empty index keeps any earlier version of this file active:
+    // the job fails and the replace swap below never runs.
+    let indexFailure: string | null = null;
+    try {
+      const chunkCount = await indexImportJob(jobId, geminiKey, {
+        useAdmin: true,
+      });
+      if (chunkCount === 0) {
+        indexFailure = "Indexing produced no searchable chunks";
+      }
+    } catch (indexError) {
+      if (isProviderError(indexError)) {
+        await reportProviderErrorAwait({
+          provider: indexError.provider,
+          operation: indexError.operation,
+          error: indexError,
+          orgId: fileJob.organization_id,
+        });
+      }
+      indexFailure =
+        indexError instanceof Error
+          ? indexError.message
+          : "Indexing failed after import";
+    }
+
+    if (indexFailure) {
+      await markFileImportJobFailed(
+        admin,
+        jobId,
+        `${indexFailure}. Any earlier version of this file is still active.`
+      );
+      return;
+    }
+
+    const { error: completeError } = await admin
       .from("import_jobs")
       .update({
         status: "completed",
@@ -362,46 +452,8 @@ export async function runFileImportJob(jobId: string): Promise<void> {
       })
       .eq("id", jobId);
 
-    await recordUsageAndCredits(billingUserId, "crawl", {
-      orgId: fileJob.organization_id,
-    });
-
-    try {
-      const chunkCount = await indexImportJob(jobId, geminiKey, {
-        useAdmin: true,
-      });
-      if (chunkCount === 0) {
-        await admin
-          .from("import_jobs")
-          .update({
-            error_message: "Indexing produced no searchable chunks",
-          })
-          .eq("id", jobId);
-      } else {
-        await recordUsageAndCredits(billingUserId, "index_pages", {
-          orgId: fileJob.organization_id,
-          pageCount: 1,
-        });
-      }
-    } catch (indexError) {
-      if (isProviderError(indexError)) {
-        await reportProviderErrorAwait({
-          provider: indexError.provider,
-          operation: indexError.operation,
-          error: indexError,
-          userId: billingUserId,
-          orgId: fileJob.organization_id,
-        });
-      }
-      const indexMessage =
-        indexError instanceof Error
-          ? indexError.message
-          : "Indexing failed after import";
-      await admin
-        .from("import_jobs")
-        .update({ error_message: indexMessage })
-        .eq("id", jobId);
-      // Content remains saved; surface indexing failure on the job.
+    if (completeError) {
+      throw new Error(completeError.message);
     }
 
     if (fileJob.source_key) {
@@ -409,16 +461,16 @@ export async function runFileImportJob(jobId: string): Promise<void> {
         admin,
         fileJob.organization_id,
         fileJob.source_key,
-        jobId
+        fileJob
       );
     }
+
   } catch (error) {
     if (isProviderError(error)) {
       await reportProviderErrorAwait({
         provider: error.provider,
         operation: error.operation,
         error,
-        userId: billingUserId,
         orgId: fileJob.organization_id,
       });
     }

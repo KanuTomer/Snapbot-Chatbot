@@ -4,7 +4,6 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { RefreshCw } from "lucide-react";
 
-import { useUsageLimitModal } from "@/components/billing/use-usage-limit-modal";
 import { Button } from "@/components/ui/button";
 
 type ReindexButtonProps = {
@@ -21,7 +20,6 @@ export function ReindexButton({
   label = "Re-index content",
 }: ReindexButtonProps) {
   const router = useRouter();
-  const { modal, handleApiResponse } = useUsageLimitModal();
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -35,9 +33,6 @@ export function ReindexButton({
         body: JSON.stringify({ importJobId, importedPageId }),
       });
 
-      if (await handleApiResponse(response)) {
-        return;
-      }
 
       const data = await response.json();
       if (!response.ok) {
@@ -56,7 +51,6 @@ export function ReindexButton({
 
   return (
     <>
-      {modal}
       <div className="space-y-1">
         <Button
           type="button"

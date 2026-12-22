@@ -1,5 +1,6 @@
 import {
   CHAT_POSTPROCESS_STAGES,
+  postprocessAnalyticsEnabled,
   isChatPostprocessPayload,
   processChatPostprocessStage,
   type ChatPostprocessStage,
@@ -172,7 +173,8 @@ async function processClaim(claim: QueueClaim): Promise<ProcessClaimResult> {
   for (const stage of CHAT_POSTPROCESS_STAGES) {
     if (claim.postprocessState?.[stage]?.status === "completed") continue;
 
-    if (stage === "qualification") {
+    // A switched-off org skips qualification, so it must not wait on its rate limit.
+    if (stage === "qualification" && (await postprocessAnalyticsEnabled(claim.payload))) {
       const rate = await qualificationAllowed();
       if (!rate.allowed) {
         return {

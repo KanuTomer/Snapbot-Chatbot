@@ -26,20 +26,32 @@ export function WhatsAppConnectButton({
 }: WhatsAppConnectButtonProps) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   async function handleClick() {
     if (!phoneE164) return;
     setPending(true);
+    setError(null);
 
     try {
-      await fetch(
+      // Opening WhatsApp only starts a chat, so the lead is marked
+      // "initiated". If that can't be recorded, don't open it either.
+      const response = await fetch(
         `/api/organizations/${orgId}/visitors/${visitorId}/lead-status`,
         {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ leadStatus: "whatsapp_sent" }),
+          body: JSON.stringify({ leadStatus: "whatsapp_initiated" }),
         }
-      );
+      ).catch(() => null);
+
+      if (!response?.ok) {
+        const body = (await response?.json().catch(() => null)) as
+          | { error?: string }
+          | null;
+        setError(body?.error ?? "Couldn't update the lead. Try again.");
+        return;
+      }
 
       const text = encodeURIComponent(buildGreeting(visitorName));
       const phone = phoneE164.replace(/^\+/, "");
@@ -69,14 +81,21 @@ export function WhatsAppConnectButton({
   }
 
   return (
-    <Button
-      variant="outline"
-      size="xs"
-      onClick={handleClick}
-      disabled={pending}
-    >
-      <MessageCircle className="size-3.5" />
-      {pending ? "Opening..." : "WhatsApp"}
-    </Button>
+    <span className="flex items-center gap-1 text-xs">
+      <Button
+        variant="outline"
+        size="xs"
+        onClick={handleClick}
+        disabled={pending}
+      >
+        <MessageCircle className="size-3.5" />
+        {pending ? "Opening..." : "WhatsApp"}
+      </Button>
+      {error && (
+        <span role="alert" className="text-destructive">
+          {error}
+        </span>
+      )}
+    </span>
   );
 }

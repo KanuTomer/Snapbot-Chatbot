@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { getAuthenticatedUser, verifyOrgMembership } from "@/lib/api/auth";
+import { getAuthenticatedUser, getOrgAccess } from "@/lib/api/auth";
 import { leadStatusUpdateSchema } from "@/lib/qualification/lead-status";
 import { toE164 } from "@/lib/qualification/phone";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -16,7 +16,7 @@ export async function PATCH(request: Request, context: RouteContext) {
   }
 
   const { orgId, visitorId } = await context.params;
-  const membership = await verifyOrgMembership(orgId, user.id);
+  const membership = await getOrgAccess(orgId);
   if (!membership) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
@@ -53,7 +53,7 @@ export async function PATCH(request: Request, context: RouteContext) {
     );
   }
 
-  if (parsed.data.leadStatus === "whatsapp_sent") {
+  if (parsed.data.leadStatus === "whatsapp_initiated") {
     const phoneE164 =
       existingProfile.phone_e164 ??
       (existingProfile.phone ? toE164(existingProfile.phone) : null);
@@ -82,12 +82,12 @@ export async function PATCH(request: Request, context: RouteContext) {
     return NextResponse.json({ error: updateError.message }, { status: 500 });
   }
 
-  if (parsed.data.leadStatus === "whatsapp_sent") {
+  if (parsed.data.leadStatus === "whatsapp_initiated") {
     await admin.from("notification_logs").insert({
       organization_id: orgId,
       visitor_id: visitorId,
       channel: "whatsapp",
-      status: "sent",
+      status: "initiated",
       payload: { source: "leads_inbox_quick_connect" },
       created_by: user.id,
     });

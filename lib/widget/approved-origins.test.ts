@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  filterSeenToApproved,
   normalizeApprovedWidgetOrigin,
   normalizeApprovedWidgetOrigins,
   approvedWidgetOriginMatches,
@@ -49,5 +50,30 @@ describe("approved widget origins", () => {
         "https://*.example.com"
       )
     ).toBe(false);
+  });
+});
+
+describe("filterSeenToApproved", () => {
+  const seen = [
+    { origin: "https://shop.example.com" },
+    { origin: "https://old-site.com" },
+    { origin: "https://example.com" },
+    { origin: "https://example.org" },
+  ];
+
+  it("keeps only origins that are still approved", () => {
+    expect(filterSeenToApproved(seen, ["https://example.com"])).toEqual([
+      { origin: "https://example.com" },
+    ]);
+  });
+
+  it("lets a wildcard cover its subdomains but not the bare domain", () => {
+    expect(filterSeenToApproved(seen, ["https://*.example.com"])).toEqual([
+      { origin: "https://shop.example.com" },
+    ]);
+  });
+
+  it("lists nothing when no address is approved", () => {
+    expect(filterSeenToApproved(seen, [])).toEqual([]);
   });
 });

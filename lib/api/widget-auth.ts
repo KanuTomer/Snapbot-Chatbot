@@ -1,3 +1,5 @@
+import { after } from "next/server";
+
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requestWidgetOrigin } from "@/lib/api/widget-origin";
 import { approvedWidgetOriginMatches } from "@/lib/widget/approved-origins";
@@ -16,6 +18,31 @@ export async function verifyWidgetKey(
   if (error) return false;
 
   return data === true;
+}
+
+async function writeWidgetSeen(orgId: string, origin: string): Promise<void> {
+  try {
+    const { error } = await createAdminClient().rpc("record_widget_seen", {
+      p_organization_id: orgId,
+      p_origin: origin,
+    });
+    if (error) console.warn("Widget last-seen write failed:", error.message);
+  } catch (error) {
+    console.warn("Widget last-seen write failed:", error);
+  }
+}
+
+/**
+ * Notes that the widget loaded on an approved site, for the Integration page.
+ * Runs after the response and never fails the request.
+ */
+export function recordWidgetSeen(orgId: string, origin: string): void {
+  try {
+    after(() => writeWidgetSeen(orgId, origin));
+  } catch {
+    // Outside a request scope (tests, scripts): write in the background.
+    void writeWidgetSeen(orgId, origin);
+  }
 }
 
 export type WidgetRequestAuthorization =
@@ -46,6 +73,8 @@ export async function authorizeWidgetRequest(
   if (!approvedOrigins.some((value) => approvedWidgetOriginMatches(origin, value))) {
     return { allowed: false, reason: "origin_not_allowed" };
   }
+
+  recordWidgetSeen(orgId, origin);
 
   const organization = organizationResult.data as {
     widget_key_version?: number;

@@ -1,18 +1,18 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { planAllowsWhiteLabel } from "@/lib/billing/plan-features";
-import { getBillingUserForOrg, getSubscription } from "@/lib/billing/usage";
-import { getDefaultChatModel } from "@/lib/system/default-ai-model";
-import { resolveChatModelForBillingUser } from "@/lib/system/resolve-chat-model";
+import { getDefaultChatModel, resolveChatModelId } from "@/lib/system/default-ai-model";
 import { isWidgetThemeColors } from "@/lib/widget/custom-colors";
 import {
   DEFAULT_WELCOME_MESSAGE,
   DEFAULT_WIDGET_SETTINGS,
+  isWidgetOpenAnimation,
 } from "@/lib/widget/constants";
+import { toWidgetPublicConfig } from "@/lib/widget/public-config";
 import type { WidgetIconPreset } from "@/lib/widget/icons";
-import { resolveThemeColors, type WidgetThemeId } from "@/lib/widget/themes";
+import type { WidgetThemeId } from "@/lib/widget/themes";
 import type {
   WidgetBranding,
+  WidgetOpenAnimation,
   WidgetPublicConfig,
   WidgetSettings,
   WidgetSuggestedFaq,
@@ -38,14 +38,17 @@ type WidgetSettingsRow = {
   theme: string;
   icon_preset: string;
   icon_url: string | null;
-  chat_model: string;
+  chat_model: string | null;
   welcome_message: string | null;
   launcher_hint?: string | null;
   show_powered_by?: boolean;
   powered_by_text?: string | null;
   powered_by_url?: string | null;
   custom_colors?: WidgetThemeColors | null;
+  color_mode?: string | null;
+  dark_colors?: WidgetThemeColors | null;
   approved_origins?: string[] | null;
+  open_animation?: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -65,40 +68,35 @@ function mapSettingsRow(
     theme: row.theme as WidgetThemeId,
     iconPreset: row.icon_preset as WidgetIconPreset,
     iconUrl: row.icon_url,
-    chatModel: row.chat_model as WidgetSettings["chatModel"],
+    chatModel: (row.chat_model ?? null) as WidgetSettings["chatModel"],
     welcomeMessage: row.welcome_message,
     launcherHint: row.launcher_hint ?? null,
     showPoweredBy: row.show_powered_by ?? false,
     poweredByText: row.powered_by_text ?? null,
     poweredByUrl: row.powered_by_url ?? null,
     customColors: parseCustomColors(row.custom_colors),
+    colorMode: row.color_mode === "auto" ? "auto" : "fixed",
+    darkColors: parseCustomColors(row.dark_colors),
     approvedOrigins: Array.isArray(row.approved_origins)
       ? row.approved_origins
       : [],
+    openAnimation: isWidgetOpenAnimation(row.open_animation)
+      ? row.open_animation
+      : DEFAULT_WIDGET_SETTINGS.openAnimation,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
 }
 
-async function resolvePublicBranding(
-  orgId: string,
+// Every organization may set its own powered-by footer (no plan gate).
+function resolvePublicBranding(
   raw: Pick<RpcConfigRow, "showPoweredBy" | "poweredByText" | "poweredByUrl">
-): Promise<WidgetBranding | undefined> {
-  try {
-    const billingUserId = await getBillingUserForOrg(orgId);
-    const sub = await getSubscription(billingUserId);
-    if (!sub || !planAllowsWhiteLabel(sub.plan)) {
-      return undefined;
-    }
-
-    return {
-      showPoweredBy: Boolean(raw.showPoweredBy),
-      poweredByText: raw.poweredByText ?? null,
-      poweredByUrl: raw.poweredByUrl ?? null,
-    };
-  } catch {
-    return undefined;
-  }
+): WidgetBranding {
+  return {
+    showPoweredBy: Boolean(raw.showPoweredBy),
+    poweredByText: raw.poweredByText ?? null,
+    poweredByUrl: raw.poweredByUrl ?? null,
+  };
 }
 
 export async function getWidgetSettings(
@@ -114,11 +112,9 @@ export async function getWidgetSettings(
 
   if (!data) {
     const now = new Date().toISOString();
-    const defaultModel = await getDefaultChatModel();
     return {
       organizationId: orgId,
       ...DEFAULT_WIDGET_SETTINGS,
-      chatModel: defaultModel as WidgetSettings["chatModel"],
       customColors: null,
       createdAt: now,
       updatedAt: now,
@@ -142,8 +138,7 @@ export async function getOrCreateWidgetSettings(
 
   if (row) return existing;
 
-  const defaultModel = await getDefaultChatModel();
-
+  // No chat_model: the project follows the platform default.
   const { data: created, error } = await supabase
     .from("widget_settings")
     .insert({
@@ -151,7 +146,6 @@ export async function getOrCreateWidgetSettings(
       title: DEFAULT_WIDGET_SETTINGS.title,
       theme: DEFAULT_WIDGET_SETTINGS.theme,
       icon_preset: DEFAULT_WIDGET_SETTINGS.iconPreset,
-      chat_model: defaultModel,
     })
     .select("*")
     .single();
@@ -163,9 +157,14 @@ export async function getOrCreateWidgetSettings(
   return mapSettingsRow(orgId, created as WidgetSettingsRow);
 }
 
+/** The org's chat model, else the platform default (same rule as chat preparation). */
 export async function getOrgChatModel(orgId: string): Promise<string> {
-  const billingUserId = await getBillingUserForOrg(orgId);
-  return resolveChatModelForBillingUser(billingUserId);
+  const { data } = await createAdminClient()
+    .from("widget_settings")
+    .select("chat_model")
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  return data?.chat_model ? resolveChatModelId(data.chat_model) : getDefaultChatModel();
 }
 
 export async function buildPublicWidgetConfig(
@@ -173,6 +172,8 @@ export async function buildPublicWidgetConfig(
   widgetKey: string,
   prefersDark = false
 ): Promise<WidgetPublicConfig | null> {
+  // Kept for existing callers; theme colours don't depend on it.
+  void prefersDark;
   const supabase = createAdminClient();
 
   const { data, error } = await supabase.rpc("get_widget_public_config", {
@@ -185,26 +186,35 @@ export async function buildPublicWidgetConfig(
   }
 
   const raw = data as RpcConfigRow;
-  const settings = await getWidgetSettings(orgId);
-  const theme = (raw.theme || settings.theme || "light") as WidgetThemeId;
-  const colors = resolveThemeColors(theme, prefersDark, settings.customColors);
-  const branding = await resolvePublicBranding(orgId, raw);
+  // The RPC has validated the org and key. Read the display fields it doesn't
+  // return with the admin client: widget visitors are anonymous, so the
+  // members-only RLS on widget_settings would hide the row and fall back to
+  // defaults (no launcher hint, default colours).
+  const { data: row } = await supabase
+    .from("widget_settings")
+    .select("theme, icon_preset, launcher_hint, custom_colors, color_mode, dark_colors, open_animation")
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  const branding = resolvePublicBranding(raw);
 
-  return {
-    title: raw.title || DEFAULT_WIDGET_SETTINGS.title,
-    theme,
-    colors,
-    icon: raw.iconUrl
-      ? { type: "custom", url: raw.iconUrl }
-      : {
-          type: "preset",
-          preset: (raw.iconPreset || settings.iconPreset || "robot") as WidgetIconPreset,
-        },
-    welcomeMessage: raw.welcomeMessage || DEFAULT_WELCOME_MESSAGE,
-    launcherHint: settings.launcherHint?.trim() || null,
-    suggestedFaqs: Array.isArray(raw.suggestedFaqs) ? raw.suggestedFaqs : [],
-    branding,
-  };
+  return toWidgetPublicConfig(
+    {
+      title: raw.title,
+      theme: (raw.theme || row?.theme || DEFAULT_WIDGET_SETTINGS.theme) as WidgetThemeId,
+      customColors: parseCustomColors(row?.custom_colors),
+      colorMode: row?.color_mode === "auto" ? "auto" : "fixed",
+      darkColors: parseCustomColors(row?.dark_colors),
+      iconPreset: (raw.iconPreset || row?.icon_preset || DEFAULT_WIDGET_SETTINGS.iconPreset) as WidgetIconPreset,
+      iconUrl: raw.iconUrl,
+      welcomeMessage: raw.welcomeMessage,
+      launcherHint: row?.launcher_hint ?? null,
+      openAnimation: (row?.open_animation ?? DEFAULT_WIDGET_SETTINGS.openAnimation) as WidgetOpenAnimation,
+    },
+    {
+      suggestedFaqs: Array.isArray(raw.suggestedFaqs) ? raw.suggestedFaqs : [],
+      branding,
+    }
+  );
 }
 
 export async function getPublishedSuggestedFaqs(

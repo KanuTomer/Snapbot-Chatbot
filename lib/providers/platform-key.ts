@@ -1,7 +1,12 @@
 import { decrypt } from "@/lib/crypto/encrypt";
 import { createAdminClient } from "@/lib/supabase/admin";
 
+import { localGeminiCredential } from "./local-dev";
+
 export async function getPlatformGeminiKey(): Promise<string | null> {
+  const local = localGeminiCredential();
+  if (local) return local;
+
   const admin = createAdminClient();
 
   const { data } = await admin

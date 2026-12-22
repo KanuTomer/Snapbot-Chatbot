@@ -1,7 +1,16 @@
+import {
+  DEFAULT_REPLY_MESSAGES,
+  renderReplyMessage,
+  type ReplyMessageKey,
+  type ReplyMessages,
+} from "@/lib/chat/reply-messages";
+
 export type ChatLanguage = "en" | "hi" | "hinglish";
 
 const DEVANAGARI_RE = /[\u0900-\u097F]/;
 const LATIN_RE = /[a-zA-Z]/;
+const DEVANAGARI_CHARS_RE = /[\u0900-\u097F]/g;
+const LATIN_CHARS_RE = /[a-zA-Z]/g;
 
 const HINGLISH_TOKENS = [
   "aap",
@@ -42,52 +51,107 @@ const HINGLISH_TOKENS = [
   "han",
   "ji",
   "bhai",
-  "dost",
   "kitna",
   "kitne",
   "kaun",
   "kaunsa",
 ];
 
-function hasRomanizedHinglish(text: string): boolean {
-  const lower = text.toLowerCase();
-  const words = lower.split(/[\s,.!?;:'"()[\]{}\-–—]+/);
-  let matchCount = 0;
+// Common English function words, used to keep English questions that mention
+// a Hindi-named product (e.g. "Bada Dost") or a single loanword in English.
+const ENGLISH_TOKENS = new Set([
+  "what", "which", "who", "how", "where", "when", "why",
+  "is", "are", "was", "the", "a", "an", "of", "for", "to", "in", "on", "at",
+  "with", "can", "could", "do", "does", "did", "you", "your", "i", "me", "my",
+  "it", "this", "that", "please", "and", "or",
+]);
+
+function scoreRomanizedWords(text: string): { hinglish: number; english: number } {
+  const words = text.toLowerCase().split(/[\s,.!?;:'"()[\]{}\-–—]+/);
+  let hinglish = 0;
+  let english = 0;
   for (const word of words) {
-    if (word && HINGLISH_TOKENS.includes(word)) {
-      matchCount++;
-      if (matchCount >= 1) return true;
-    }
+    if (!word) continue;
+    if (HINGLISH_TOKENS.includes(word)) hinglish++;
+    else if (ENGLISH_TOKENS.has(word)) english++;
   }
-  return false;
+  return { hinglish, english };
 }
 
-export function detectLanguage(
-  question: string,
-  browserLocale = "en"
-): ChatLanguage {
+/** Two or more Hinglish words that are not outnumbered by English, or any with no English. */
+function isRomanizedHinglish(score: { hinglish: number; english: number }): boolean {
+  if (score.hinglish === 0) return false;
+  if (score.english === 0) return true;
+  return score.hinglish >= 2 && score.hinglish >= score.english;
+}
+
+export type LanguageOptions = {
+  /** Product and brand names (e.g. "Bada Dost") that say nothing about the language. */
+  productTerms?: string[];
+  /** Languages the org answers in; anything else falls back to the default. */
+  allowedLanguages?: ChatLanguage[];
+  /** Used when the message gives no signal, and for languages that aren't allowed. */
+  defaultLanguage?: ChatLanguage | null;
+};
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Matches `term` as a whole word or phrase, in any script, ignoring case. */
+function termPattern(term: string): RegExp {
+  return new RegExp(
+    `(^|[^\\p{L}\\p{M}\\p{N}])${escapeRegExp(term)}(?=$|[^\\p{L}\\p{M}\\p{N}])`,
+    "giu"
+  );
+}
+
+function stripProductTerms(text: string, terms: string[] = []): string {
+  return terms.reduce((current, term) => {
+    const trimmed = term.trim();
+    return trimmed ? current.replace(termPattern(trimmed), "$1 ") : current;
+  }, text);
+}
+
+
+function detectFromText(question: string, browserLocale: string): ChatLanguage | null {
   const trimmed = question.trim();
-  if (!trimmed) {
-    return browserLocale.toLowerCase().startsWith("hi") ? "hi" : "en";
-  }
+  if (!trimmed) return browserLocale.toLowerCase().startsWith("hi") ? "hi" : null;
 
   const hasDevanagari = DEVANAGARI_RE.test(trimmed);
   const hasLatin = LATIN_RE.test(trimmed);
 
-  if (hasDevanagari && hasLatin) return "hinglish";
+  if (hasDevanagari && hasLatin) {
+    // Hindi that mentions a Latin model name (e.g. "i6") is still Hindi.
+    const devanagari = trimmed.match(DEVANAGARI_CHARS_RE)?.length ?? 0;
+    const latin = trimmed.match(LATIN_CHARS_RE)?.length ?? 0;
+    return devanagari > latin ? "hi" : "hinglish";
+  }
   if (hasDevanagari) return "hi";
-  if (hasRomanizedHinglish(trimmed)) return "hinglish";
-  if (browserLocale.toLowerCase().startsWith("hi")) return "hi";
+
+  const score = scoreRomanizedWords(trimmed);
+  if (isRomanizedHinglish(score)) return "hinglish";
+  // Only fall back to the browser locale when the text gives no signal.
+  if (score.english === 0) {
+    return browserLocale.toLowerCase().startsWith("hi") ? "hi" : null;
+  }
 
   return "en";
 }
 
-const NO_ANSWER_MESSAGES: Record<ChatLanguage, string> = {
-  en: "I don't have that detail handy right now.",
-  hi: "इस समय मेरे पास वह जानकारी तैयार नहीं है।",
-  hinglish:
-    "Abhi mere paas woh detail ready nahi hai.",
-};
+export function detectLanguage(
+  question: string,
+  browserLocale = "en",
+  options: LanguageOptions = {}
+): ChatLanguage {
+  const fallback = options.defaultLanguage ?? "en";
+  const detected =
+    detectFromText(stripProductTerms(question, options.productTerms), browserLocale) ??
+    fallback;
+  const allowed = options.allowedLanguages;
+  if (!allowed?.length || allowed.includes(detected)) return detected;
+  return allowed.includes(fallback) ? fallback : allowed[0];
+}
 
 const LEAD_CAPTURE_MESSAGES: Record<ChatLanguage, string> = {
   en: "I don't have that exact detail ready on my side yet.",
@@ -121,85 +185,107 @@ export function getUnavailableMessage(language: ChatLanguage): string {
   return getNoAnswerMessage(language);
 }
 
-export function getNoAnswerMessage(language: ChatLanguage): string {
-  return NO_ANSWER_MESSAGES[language];
+export function getNoAnswerMessage(
+  language: ChatLanguage,
+  messages: ReplyMessages = DEFAULT_REPLY_MESSAGES
+): string {
+  return messages.noAnswer[language];
+}
+
+type PreferenceLike = {
+  email: "unknown" | "allowed" | "declined";
+  phone: "unknown" | "allowed" | "declined";
+  whatsapp: "unknown" | "allowed" | "declined";
+  noContact: boolean;
+};
+
+const CHANNEL_NAMES: Record<ChatLanguage, Record<"email" | "phone" | "whatsapp", string>> = {
+  en: { email: "email", phone: "phone", whatsapp: "WhatsApp" },
+  hi: { email: "ईमेल", phone: "फ़ोन", whatsapp: "व्हाट्सऐप" },
+  hinglish: { email: "email", phone: "phone", whatsapp: "WhatsApp" },
+};
+
+function joinChannels(names: string[], language: ChatLanguage): string {
+  const and = language === "hi" ? "और" : language === "hinglish" ? "aur" : "and";
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} ${and} ${names[names.length - 1]}`;
+}
+
+/** Acknowledges a stated contact preference instead of treating it as a question. */
+export function getContactPreferenceAck(
+  language: ChatLanguage,
+  preference: PreferenceLike,
+  messages: ReplyMessages = DEFAULT_REPLY_MESSAGES
+): string {
+  if (preference.noContact) return messages.preferenceNoContact[language];
+  const names = CHANNEL_NAMES[language];
+  const channels = (["email", "phone", "whatsapp"] as const).filter(
+    (channel) => preference[channel] === "allowed"
+  );
+  const declined = (["email", "phone", "whatsapp"] as const).filter(
+    (channel) => preference[channel] === "declined"
+  );
+  if (channels.length > 0) {
+    const list = joinChannels(channels.map((channel) => names[channel]), language);
+    return renderReplyMessage(messages.preferenceOnly[language], { channels: list });
+  }
+  const list = joinChannels(declined.map((channel) => names[channel]), language);
+  return renderReplyMessage(messages.preferenceExcept[language], { channels: list });
+}
+
+/** A no-answer that gives the visitor a next step: the business's own contact. */
+export function getNoAnswerWithContact(
+  language: ChatLanguage,
+  contact: { kind: "phone" | "email"; value: string },
+  messages: ReplyMessages = DEFAULT_REPLY_MESSAGES
+): string {
+  const template =
+    contact.kind === "email" ? messages.noAnswerEmail[language] : messages.noAnswerCall[language];
+  return renderReplyMessage(template, { contact: contact.value });
 }
 
 export function getLeadCaptureMessage(language: ChatLanguage): string {
   return LEAD_CAPTURE_MESSAGES[language];
 }
 
+const LEAD_FIELD_ACKS: Record<string, ReplyMessageKey> = {
+  phone: "leadAckPhone",
+  email: "leadAckEmail",
+  name: "leadAckName",
+  company: "leadAckCompany",
+  budget: "leadAckBudget",
+  timeline: "leadAckTimeline",
+  team_size: "leadAckTeamSize",
+};
+
 export function getLeadFieldAck(
   language: ChatLanguage,
-  field: string
+  field: string,
+  messages: ReplyMessages = DEFAULT_REPLY_MESSAGES
 ): string {
-  const labels: Record<string, Record<ChatLanguage, string>> = {
-    phone: {
-      en: "Thanks! I've noted your WhatsApp/mobile number.",
-      hi: "धन्यवाद! मैंने आपका व्हाट्सऐप/मोबाइल नंबर नोट कर लिया है।",
-      hinglish: "Thanks! Maine aapka WhatsApp/mobile number note kar liya hai.",
-    },
-    email: {
-      en: "Thanks! I've saved your email.",
-      hi: "धन्यवाद! मैंने आपका ईमेल सेव कर लिया है।",
-      hinglish: "Thanks! Maine aapka email save kar liya hai.",
-    },
-    name: {
-      en: "Nice to meet you — thanks for sharing your name.",
-      hi: "आपसे मिलकर अच्छा लगा — नाम बताने के लिए धन्यवाद।",
-      hinglish: "Aapse milke accha laga — naam share karne ke liye thanks.",
-    },
-    company: {
-      en: "Got it — thanks for sharing your company.",
-      hi: "समझ गया — कंपनी बताने के लिए धन्यवाद।",
-      hinglish: "Samajh gaya — company share karne ke liye thanks.",
-    },
-    budget: {
-      en: "Thanks — I've noted your budget range.",
-      hi: "धन्यवाद — मैंने आपका बजट नोट कर लिया है।",
-      hinglish: "Thanks — maine aapka budget note kar liya hai.",
-    },
-    timeline: {
-      en: "Thanks — I've noted your timeline.",
-      hi: "धन्यवाद — मैंने आपकी टाइमलाइन नोट कर ली है।",
-      hinglish: "Thanks — maine aapki timeline note kar li hai.",
-    },
-    team_size: {
-      en: "Thanks — I've noted your team size.",
-      hi: "धन्यवाद — मैंने आपकी टीम साइज़ नोट कर ली है।",
-      hinglish: "Thanks — maine aapki team size note kar li hai.",
-    },
-    default: {
-      en: "Thanks — I've noted that.",
-      hi: "धन्यवाद — मैंने यह नोट कर लिया है।",
-      hinglish: "Thanks — maine yeh note kar liya hai.",
-    },
-  };
-
-  const set = labels[field] ?? labels.default;
-  return set[language];
+  const key = Object.hasOwn(LEAD_FIELD_ACKS, field) ? LEAD_FIELD_ACKS[field] : "leadAckDefault";
+  return messages[key][language];
 }
 
-export function getClarificationReply(language: ChatLanguage): string {
-  switch (language) {
-    case "hi":
-      return "बिल्कुल — इससे हमारी टीम आपको सही जानकारी जल्दी भेज पाती है। जब आप सहज हों तब शेयर करें।";
-    case "hinglish":
-      return "Bilkul — isse humari team aapko sahi details jaldi bhej sakti hai. Jab comfortable ho tab share kariye.";
-    default:
-      return "Of course — it helps our team get you the right details faster. Share whenever you're comfortable.";
-  }
+export function getClarificationReply(
+  language: ChatLanguage,
+  messages: ReplyMessages = DEFAULT_REPLY_MESSAGES
+): string {
+  return messages.clarification[language];
 }
 
-export function getGeneralAck(language: ChatLanguage): string {
-  switch (language) {
-    case "hi":
-      return "ठीक है! अगर और कुछ पूछना हो तो बताएं।";
-    case "hinglish":
-      return "Theek hai! Aur kuch poochna ho to bataiye.";
-    default:
-      return "Sounds good! Let me know if you have any other questions.";
-  }
+export function getGreeting(
+  language: ChatLanguage,
+  messages: ReplyMessages = DEFAULT_REPLY_MESSAGES
+): string {
+  return messages.greeting[language];
+}
+
+export function getGeneralAck(
+  language: ChatLanguage,
+  messages: ReplyMessages = DEFAULT_REPLY_MESSAGES
+): string {
+  return messages.generalAck[language];
 }
 
 export function getContactHeading(language: ChatLanguage): string {

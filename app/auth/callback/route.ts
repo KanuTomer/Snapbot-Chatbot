@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 
+import { safeRelativePath } from "@/lib/auth/safe-redirect";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
   const code = searchParams.get("code");
-  const next = searchParams.get("next") ?? "/dashboard";
-  const trialFailed = searchParams.get("setup") === "trial_failed";
+  const next = safeRelativePath(searchParams.get("next"));
 
   if (code) {
     const supabase = await createClient();
@@ -25,32 +25,16 @@ export async function GET(request: Request) {
           (user.user_metadata?.name as string | undefined) ??
           null;
 
-        await admin.from("profiles").upsert({
-          id: user.id,
-          full_name: fullName,
-        });
-
-        const { data: subscription } = await admin
-          .from("subscriptions")
-          .select("id")
-          .eq("user_id", user.id)
-          .maybeSingle();
-
-        if (!subscription) {
-          const { createTrialSubscription } = await import("@/lib/billing/usage");
-          try {
-            await createTrialSubscription(user.id);
-          } catch (trialError) {
-            console.error("OAuth trial setup failed:", trialError);
-            return NextResponse.redirect(
-              `${origin}/billing?setup=trial_failed`
-            );
-          }
+        // The signup trigger creates the profile. Only fill a blank name here:
+        // callbacks also run for email confirmation and password reset and
+        // must not undo a name changed in Settings.
+        if (fullName) {
+          await admin
+            .from("profiles")
+            .update({ full_name: fullName })
+            .eq("id", user.id)
+            .or("full_name.is.null,full_name.eq.");
         }
-      }
-
-      if (trialFailed) {
-        return NextResponse.redirect(`${origin}/billing?setup=trial_failed`);
       }
 
       return NextResponse.redirect(`${origin}${next}`);

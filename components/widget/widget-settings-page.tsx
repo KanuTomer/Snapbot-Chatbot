@@ -5,7 +5,7 @@ import Link from "next/link";
 
 import { WidgetCustomColorsForm } from "@/components/widget/widget-custom-colors-form";
 import { WidgetIconPicker } from "@/components/widget/widget-icon-picker";
-import { WidgetPreview } from "@/components/widget/widget-preview";
+import { WidgetLivePreview } from "@/components/widget/widget-live-preview";
 import { WidgetSaveBar } from "@/components/widget/widget-save-bar";
 import { WidgetThemePicker } from "@/components/widget/widget-theme-picker";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -25,10 +25,15 @@ import {
   buildCustomThemeColors,
   DEFAULT_CUSTOM_COLORS,
 } from "@/lib/widget/custom-colors";
+import { WIDGET_OPEN_ANIMATIONS } from "@/lib/widget/constants";
+import { toWidgetPublicConfig } from "@/lib/widget/public-config";
+import { resolveThemeColors } from "@/lib/widget/themes";
 import type {
   WidgetIconPreset,
+  WidgetOpenAnimation,
   WidgetSettings,
   WidgetSuggestedFaq,
+  WidgetColorMode,
   WidgetThemeColors,
   WidgetThemeId,
 } from "@/types";
@@ -41,7 +46,7 @@ type WidgetSettingsPageProps = {
   canWhiteLabel: boolean;
 };
 
-type DraftSettings = {
+export type DraftSettings = {
   title: string;
   theme: WidgetThemeId;
   iconPreset: WidgetIconPreset;
@@ -52,7 +57,10 @@ type DraftSettings = {
   poweredByText: string | null;
   poweredByUrl: string | null;
   customColors: WidgetThemeColors | null;
+  colorMode: WidgetColorMode;
+  darkColors: WidgetThemeColors | null;
   approvedOrigins: string[];
+  openAnimation: WidgetOpenAnimation;
 };
 
 function customColorsEqual(
@@ -87,7 +95,10 @@ function toDraft(settings: WidgetSettings): DraftSettings {
     poweredByText: settings.poweredByText,
     poweredByUrl: settings.poweredByUrl,
     customColors: settings.customColors,
+    colorMode: settings.colorMode,
+    darkColors: settings.darkColors,
     approvedOrigins: settings.approvedOrigins,
+    openAnimation: settings.openAnimation,
   };
 }
 
@@ -103,8 +114,23 @@ function draftsEqual(a: DraftSettings, b: DraftSettings): boolean {
     a.poweredByText === b.poweredByText &&
     a.poweredByUrl === b.poweredByUrl &&
     a.approvedOrigins.join("\n") === b.approvedOrigins.join("\n") &&
-    customColorsEqual(a.customColors, b.customColors)
+    a.openAnimation === b.openAnimation &&
+    customColorsEqual(a.customColors, b.customColors) &&
+    a.colorMode === b.colorMode &&
+    customColorsEqual(a.darkColors, b.darkColors)
   );
+}
+
+/**
+ * The draft to show after a save returns. If nothing changed while the save
+ * ran, show the saved settings; otherwise keep the newer edits on screen.
+ */
+export function keepEditsMadeDuringSave(
+  current: DraftSettings,
+  sent: DraftSettings,
+  saved: DraftSettings
+): DraftSettings {
+  return draftsEqual(current, sent) ? saved : current;
 }
 
 export function WidgetSettingsPageClient({
@@ -116,6 +142,8 @@ export function WidgetSettingsPageClient({
 }: WidgetSettingsPageProps) {
   const [savedDraft, setSavedDraft] = useState(() => toDraft(initialSettings));
   const [draft, setDraft] = useState(() => toDraft(initialSettings));
+  // The saved row's `updated_at` this page last saw; saves send it back.
+  const [savedVersion, setSavedVersion] = useState(initialSettings.updatedAt);
   const [suggestedFaqs, setSuggestedFaqs] = useState(initialSuggestedFaqs);
   const [saveAttemptStatus, setSaveAttemptStatus] = useState<
     "saving" | "error" | null
@@ -127,6 +155,28 @@ export function WidgetSettingsPageClient({
   const isDirty = useMemo(
     () => !draftsEqual(draft, savedDraft),
     [draft, savedDraft]
+  );
+  // The same config the public API would serve for this draft.
+  const previewConfig = useMemo(
+    () =>
+      toWidgetPublicConfig(
+        {
+          ...draft,
+          customColors:
+            draft.theme === "custom" ? draft.customColors ?? DEFAULT_CUSTOM_COLORS : null,
+        },
+        {
+          suggestedFaqs,
+          branding: canWhiteLabel
+            ? {
+                showPoweredBy: draft.showPoweredBy,
+                poweredByText: draft.poweredByText,
+                poweredByUrl: draft.poweredByUrl,
+              }
+            : undefined,
+        }
+      ),
+    [draft, suggestedFaqs, canWhiteLabel]
   );
   const saveStatus = !isDirty
     ? "saved"
@@ -151,7 +201,9 @@ export function WidgetSettingsPageClient({
   );
 
   async function handleSave() {
-    if (!canManage) return;
+    if (!canManage || saveAttemptStatus === "saving") return;
+    // What this save sends. Edits made while it runs are kept (see below).
+    const sent = draft;
     setSaveAttemptStatus("saving");
     setSaveError(null);
 
@@ -168,11 +220,15 @@ export function WidgetSettingsPageClient({
             iconUrl: draft.iconUrl,
             welcomeMessage: draft.welcomeMessage,
             launcherHint: draft.launcherHint?.trim() || null,
-            approvedOrigins: draft.approvedOrigins,
+            expectedUpdatedAt: savedVersion,
+            // Website addresses are edited on the Install page only.
+            openAnimation: draft.openAnimation,
             customColors:
               draft.theme === "custom"
                 ? draft.customColors ?? DEFAULT_CUSTOM_COLORS
                 : null,
+            colorMode: draft.colorMode,
+            darkColors: draft.colorMode === "auto" ? draft.darkColors : null,
             ...(canWhiteLabel
               ? {
                   showPoweredBy: draft.showPoweredBy,
@@ -189,9 +245,12 @@ export function WidgetSettingsPageClient({
         throw new Error(data.error ?? "Failed to save settings");
       }
 
-      const next = toDraft(data.settings as WidgetSettings);
+      const saved = data.settings as WidgetSettings;
+      const next = toDraft(saved);
       setSavedDraft(next);
-      setDraft(next);
+      // Keep anything typed while the save was running; it stays "Unsaved".
+      setDraft((current) => keepEditsMadeDuringSave(current, sent, next));
+      setSavedVersion(saved.updatedAt);
       setSaveAttemptStatus(null);
     } catch (err) {
       setSaveAttemptStatus("error");
@@ -214,6 +273,7 @@ export function WidgetSettingsPageClient({
         throw new Error(data.error ?? "Upload failed");
       }
       updateDraft({ iconUrl: data.iconUrl as string });
+      if (typeof data.updatedAt === "string") setSavedVersion(data.updatedAt);
     } finally {
       setUploading(false);
     }
@@ -307,6 +367,44 @@ export function WidgetSettingsPageClient({
               <Separator />
 
               <div className="space-y-2">
+                <Label htmlFor="widget-color-mode">Dark mode</Label>
+                <select
+                  id="widget-color-mode"
+                  className="h-9 w-full rounded-md border bg-transparent px-3 text-sm"
+                  value={draft.colorMode}
+                  disabled={!canManage}
+                  onChange={(event) => {
+                    const colorMode = event.target.value as WidgetColorMode;
+                    updateDraft({
+                      colorMode,
+                      darkColors:
+                        colorMode === "auto"
+                          ? draft.darkColors ?? resolveThemeColors("dark")
+                          : null,
+                    });
+                  }}
+                >
+                  <option value="fixed">Off: always use the theme above</option>
+                  <option value="auto">Follow the site: switch colours on dark pages</option>
+                </select>
+                <p className="text-xs text-muted-foreground">
+                  Follows the site&apos;s own dark mode toggle as well as the visitor&apos;s browser
+                  setting. See the Integration guide for the options.
+                </p>
+                {draft.colorMode === "auto" && draft.darkColors && (
+                  <div className="pt-2">
+                    <WidgetCustomColorsForm
+                      value={draft.darkColors}
+                      disabled={!canManage}
+                      onChange={(darkColors) => updateDraft({ darkColors })}
+                    />
+                  </div>
+                )}
+              </div>
+
+              <Separator />
+
+              <div className="space-y-2">
                 <Label>Launcher icon</Label>
                 <WidgetIconPicker
                   preset={draft.iconPreset}
@@ -344,6 +442,31 @@ export function WidgetSettingsPageClient({
                 </p>
               </div>
 
+              <div className="space-y-2">
+                <Label htmlFor="open-animation">Opening animation</Label>
+                <select
+                  id="open-animation"
+                  className="flex h-9 w-full rounded-lg border border-input bg-background px-3 text-sm disabled:cursor-not-allowed disabled:opacity-50"
+                  value={draft.openAnimation}
+                  disabled={!canManage}
+                  onChange={(e) =>
+                    updateDraft({
+                      openAnimation: e.target.value as WidgetOpenAnimation,
+                    })
+                  }
+                >
+                  {WIDGET_OPEN_ANIMATIONS.map((animation) => (
+                    <option key={animation.id} value={animation.id}>
+                      {animation.label}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-xs text-muted-foreground">
+                  How the chat opens and closes. Visitors who prefer reduced
+                  motion always get no animation.
+                </p>
+              </div>
+
               <Separator />
 
               <div className="space-y-2">
@@ -365,28 +488,16 @@ export function WidgetSettingsPageClient({
 
               <Separator />
 
-              <div className="space-y-2">
-                <Label htmlFor="approved-origins">Approved website addresses</Label>
-                <Textarea
-                  id="approved-origins"
-                  value={draft.approvedOrigins.join("\n")}
-                  disabled={!canManage}
-                  onChange={(event) =>
-                    updateDraft({
-                      approvedOrigins: event.target.value
-                        .split(/\r?\n/)
-                        .map((value) => value.trim())
-                        .filter(Boolean),
-                    })
-                  }
-                  rows={4}
-                  placeholder={"https://example.com\nhttps://*.example.com\nhttp://localhost:3000"}
-                />
-                <p className="text-xs text-muted-foreground">
-                  One address per line. HTTPS is required except for localhost.
-                  Leaving this empty disables the public widget.
-                </p>
-              </div>
+              <p className="text-xs text-muted-foreground">
+                Website addresses the widget may load on are set on the{" "}
+                <Link
+                  href={`/organizations/${orgId}/integration`}
+                  className="font-medium text-foreground underline"
+                >
+                  Install
+                </Link>{" "}
+                page.
+              </p>
             </CardContent>
           </Card>
 
@@ -426,7 +537,7 @@ export function WidgetSettingsPageClient({
                           })
                         }
                         maxLength={40}
-                        placeholder="Your agency name"
+                        placeholder="Your company name"
                       />
                     </div>
                     <div className="space-y-2">
@@ -441,7 +552,7 @@ export function WidgetSettingsPageClient({
                             poweredByUrl: e.target.value || null,
                           })
                         }
-                        placeholder="https://your-agency.com"
+                        placeholder="https://example.com"
                       />
                     </div>
                   </>
@@ -482,7 +593,7 @@ export function WidgetSettingsPageClient({
           </Card>
         </div>
 
-        <div className="lg:sticky lg:top-20 lg:self-start">
+        <div className="lg:sticky lg:top-6 lg:self-start">
           <Card size="sm">
             <CardHeader>
               <CardTitle className="text-sm">Preview</CardTitle>
@@ -492,19 +603,7 @@ export function WidgetSettingsPageClient({
             </CardHeader>
             <Separator />
             <CardContent className="pt-4">
-              <WidgetPreview
-                title={draft.title}
-                theme={draft.theme}
-                customColors={draft.customColors}
-                iconPreset={draft.iconPreset}
-                iconUrl={draft.iconUrl}
-                welcomeMessage={draft.welcomeMessage}
-                launcherHint={draft.launcherHint}
-                suggestedFaqs={suggestedFaqs}
-                showPoweredBy={draft.showPoweredBy}
-                poweredByText={draft.poweredByText}
-                poweredByUrl={draft.poweredByUrl}
-              />
+              <WidgetLivePreview config={previewConfig} />
             </CardContent>
           </Card>
         </div>
@@ -515,7 +614,7 @@ export function WidgetSettingsPageClient({
           status={saveStatus}
           error={saveError}
           onSave={handleSave}
-          disabled={!isDirty}
+          disabled={!isDirty || saveAttemptStatus === "saving"}
         />
       )}
     </div>

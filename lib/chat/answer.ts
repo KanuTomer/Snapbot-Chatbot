@@ -1,15 +1,29 @@
 import { generateChatAnswer } from "@/lib/gemini/chat";
-import { streamChatAnswer } from "@/lib/gemini/chat-stream";
 import {
+  streamChatAnswer,
+  type ChatStreamMetrics,
+} from "@/lib/gemini/chat-stream";
+import {
+  DEFAULT_ASSISTANT_SETTINGS,
+  type EffectiveAssistantSettings,
+} from "@/lib/chat/assistant-settings";
+import {
+  EMPTY_CONTACT_INFO,
   extractOrgContactInfo,
   hasAnyContact,
+  pickPrimaryContact,
+  withPrimaryContact,
+  type PrimaryContact,
 } from "@/lib/chat/contact-from-knowledge";
 import {
   detectLanguage,
   getClarificationReply,
+  getContactPreferenceAck,
   getGeneralAck,
+  getGreeting,
   getLeadFieldAck,
   getNoAnswerMessage,
+  getNoAnswerWithContact,
   type ChatLanguage,
 } from "@/lib/chat/language";
 import {
@@ -19,8 +33,6 @@ import {
 import { dedupeCitationsByPageUrl } from "@/lib/chat/citations";
 import { isConversationOrchestratorEnabled } from "@/lib/chat/orchestrator-flag";
 import { createPerfTimer, logChatPerf } from "@/lib/chat/perf";
-import { scheduleChunkRetrievalLog } from "@/lib/chat/retrieval-log";
-import { scheduleChatHistorySave } from "@/lib/chat-history/schedule";
 import type { ChatHistoryContext } from "@/lib/chat-history/persist";
 import { resolveApiKey } from "@/lib/providers/resolver";
 import { classifyTurn } from "@/lib/qualification/classify";
@@ -34,14 +46,17 @@ import {
 } from "@/lib/qualification/conversation-state";
 import { extractLeadEntities } from "@/lib/qualification/extract";
 import { composeQualificationAnswer } from "@/lib/qualification/follow-up";
-import { scheduleQualificationAnalysis } from "@/lib/qualification/schedule";
 import {
   detectContactPreference,
+  isPhoneContactAllowed,
+  isPreferenceOnlyStatement,
 } from "@/lib/qualification/contact-preference";
+import { usageSourceForChat } from "@/lib/ai-usage/record";
 import { searchSimilarChunks } from "@/lib/rag/search";
 import {
   EMPTY_CONVERSATION_MEMORY,
   conversationContextForPrompt,
+  followUpRetrievalQuery,
   parseConversationMemory,
   resolveConversationReference,
   type ConversationMemory,
@@ -54,14 +69,24 @@ export type AnswerOptions = {
   threshold?: number;
   model?: string;
   browserLocale?: string;
-  billingUserId?: string;
   apiKey?: string;
   knowledgeRevision?: number;
   conversationState?: ConversationState;
   conversationMemory?: ConversationMemory;
+  /** Sitewide and org assistant settings from the prepare RPC; defaults when absent. */
+  assistantSettings?: EffectiveAssistantSettings;
   onDelta?: (text: string) => void;
   onFirstToken?: () => void;
   history?: ChatHistoryContext;
+  /** Correlates `chat_perf` with the route's `chat_request_perf` and logs. */
+  requestId?: string;
+  /** Aborts embedding and generation when the client disconnects. */
+  signal?: AbortSignal;
+  /**
+   * A clicked suggested-FAQ chip's stored answer. It's sent as the reply with
+   * no retrieval or model call, and the turn goes into chat memory as usual.
+   */
+  faqAnswer?: string;
 };
 
 export type ChatPostprocessPayload = {
@@ -72,12 +97,15 @@ export type ChatPostprocessPayload = {
   response: ChatResponse;
   chunks: RetrievalResult[];
   history?: ChatHistoryContext;
-  billingUserId?: string;
   cacheWrite?: Parameters<typeof scheduleCachedAnswer>[0];
+  /** The org's analytics switch for this turn; absent on jobs queued before it existed. */
+  analyticsEnabled?: boolean;
 };
 
 export type ChatExecutionResult = {
   response: ChatResponse;
+  /** True when this reply asked for contact details; recorded in chat memory. */
+  contactAsk: boolean;
   settlementState: ConversationState | null;
   postprocess: ChatPostprocessPayload;
   stateUpdate?: Parameters<typeof scheduleConversationStateMerge>[0];
@@ -95,51 +123,75 @@ export type ChatAnswerTimings = {
   cacheHit?: boolean;
   skippedRag?: boolean;
   classification?: string;
+  llm?: ChatStreamMetrics;
+  /** Embedding requests actually sent, including failed ones. */
+  embedCalls?: number;
+  /** Generation requests actually sent, including failures and fallbacks. */
+  llmCalls?: number;
+  /** Why a second generation request was made, when one was. */
+  llmFallback?: "malformed_prefix";
+  /** Retrieval started alongside the cache lookup, then dropped on a hit. */
+  embedDiscarded?: boolean;
+  /** No-answer contact lookup, including the imported-page scan. */
+  contactLookup?: number;
+  contactSource?: EffectiveAssistantSettings["contactSource"];
+  contactPages?: number;
+  contactCached?: boolean;
 };
 
-type RagTimings = ChatAnswerTimings;
+type RagTimings = ChatAnswerTimings & {
+  /** Answer-pipeline start; first-token times are measured from here. */
+  pipelineStartedAt?: number;
+};
 
-function saveHistory(
-  orgId: string,
-  question: string,
-  response: ChatResponse,
-  chunks: RetrievalResult[],
-  history?: ChatHistoryContext
-) {
-  scheduleChatHistorySave({
-    orgId,
-    question,
-    response,
-    chunks,
-    history,
-  });
-}
-
-function scheduleQualification(
-  orgId: string,
-  question: string,
-  answer: string,
-  billingUserId?: string,
-  history?: ChatHistoryContext
-) {
-  scheduleQualificationAnalysis({
-    orgId,
-    question,
-    answer,
-    billingUserId,
-    history,
-  });
+function countCall(timings: RagTimings, kind: "embedCalls" | "llmCalls"): void {
+  timings[kind] = (timings[kind] ?? 0) + 1;
 }
 
 async function buildNoAnswerResponse(
   orgId: string,
   language: ChatLanguage,
   question: string,
-  history?: ChatHistoryContext,
-  state?: Awaited<ReturnType<typeof loadConversationState>> | null
-): Promise<{ response: ChatResponse; pending: PendingIntent | null }> {
-  const contact = await extractOrgContactInfo(orgId);
-  const baseAnswer = getNoAnswerMessage(language);
+  history: ChatHistoryContext | undefined,
+  state: Awaited<ReturnType<typeof loadConversationState>> | null,
+  memory: ConversationMemory | undefined,
+  settings: EffectiveAssistantSettings,
+  knowledgeRevision: number | undefined,
+  timings: RagTimings
+): Promise<{
+  response: ChatResponse;
+  pending: PendingIntent | null;
+  contactAsk: boolean;
+}> {
+  // "Only my contacts" skips the scan of every imported page.
+  const contactStart = performance.now();
+  let knowledgeContact = EMPTY_CONTACT_INFO;
+  if (settings.contactSource !== "configured_only") {
+    const lookup = await extractOrgContactInfo(orgId, { knowledgeRevision });
+    knowledgeContact = lookup.contact;
+    timings.contactPages = lookup.pagesScanned;
+    timings.contactCached = lookup.cached;
+  }
+  timings.contactLookup = Math.round(performance.now() - contactStart);
+  timings.contactSource = settings.contactSource;
+  const contact = withPrimaryContact(knowledgeContact, {
+    phone: settings.primaryPhone,
+    email: settings.primaryEmail,
+    whatsapp: settings.primaryWhatsapp,
+    extra: settings.extraContacts,
+  });
+  const preferEmail = !isPhoneContactAllowed(state?.contactPreference);
+  // The org's configured contact wins over numbers found in the knowledge.
+  const configuredContact: PrimaryContact | null =
+    preferEmail && settings.primaryEmail
+      ? { kind: "email", value: settings.primaryEmail }
+      : !preferEmail && settings.primaryPhone
+        ? { kind: "phone", value: settings.primaryPhone }
+        : null;
+  const primaryContact = configuredContact ?? pickPrimaryContact(contact, { preferEmail });
+  const baseAnswer = primaryContact
+    ? getNoAnswerWithContact(language, primaryContact, settings.messages)
+    : getNoAnswerMessage(language, settings.messages);
   const composed = await composeQualificationAnswer(baseAnswer, {
     question,
     kind: "no_answer",
@@ -147,7 +199,9 @@ async function buildNoAnswerResponse(
     visitorId: history?.visitorId,
     language,
     state,
+    memory,
     deferPersistence: true,
+    settings,
   });
 
   return {
@@ -158,8 +212,11 @@ async function buildNoAnswerResponse(
       language,
       kind: "no_answer",
       contact: hasAnyContact(contact) ? contact : undefined,
+      // A reply that asks for the visitor's details doesn't also list ours.
+      showContactBlock: hasAnyContact(contact) && !composed.contactAsk,
     },
     pending: composed.pending,
+    contactAsk: composed.contactAsk,
   };
 }
 
@@ -174,11 +231,19 @@ async function runRagAnswer(
   response: ChatResponse;
   chunks: RetrievalResult[];
   pending: PendingIntent | null;
+  contactAsk: boolean;
   cacheWrite?: Parameters<typeof scheduleCachedAnswer>[0];
 }> {
-  const ragStartedAt = performance.now();
-  const { limit = 5, threshold = 0.5, importJobId, model, billingUserId, history } =
-    options;
+  const ragStartedAt = timings.pipelineStartedAt ?? performance.now();
+  const memory = options.conversationMemory ?? EMPTY_CONVERSATION_MEMORY;
+  // Follow-ups like "Does it have AC?" are searched and cached together with
+  // the earlier message that named the subject; Gemini still sees `question`.
+  const searchQuery = followUpRetrievalQuery(question, memory);
+  const settings = options.assistantSettings ?? DEFAULT_ASSISTANT_SETTINGS;
+  const { importJobId, model, history } = options;
+  // An API caller's explicit values win over the sitewide retrieval settings.
+  const limit = options.limit ?? settings.retrievalChunkLimit;
+  const threshold = options.threshold ?? settings.retrievalSimilarityThreshold;
 
   const markFirstToken = () => {
     timings.geminiFirstToken ??= Math.round(performance.now() - ragStartedAt);
@@ -191,14 +256,46 @@ async function runRagAnswer(
     threshold,
     language,
     knowledgeRevision: options.knowledgeRevision,
+    settingsFingerprint: settings.fingerprint,
   };
 
+  // Retrieval doesn't depend on the cache, so it starts at the same time
+  // instead of waiting for a miss. A hit cancels it.
+  const retrieval = new AbortController();
+  const retrievalSignal = options.signal
+    ? AbortSignal.any([options.signal, retrieval.signal])
+    : retrieval.signal;
+  const retrievalTask = (async () => {
+    const geminiKey = options.apiKey ?? (await resolveApiKey("gemini"));
+    retrievalSignal.throwIfAborted();
+
+    countCall(timings, "embedCalls");
+    const chunks = await searchSimilarChunks(orgId, searchQuery, {
+      limit,
+      threshold,
+      importJobId,
+      apiKey: geminiKey,
+      signal: retrievalSignal,
+      usageSource: usageSourceForChat(history),
+      onTiming: (part, ms) => {
+        if (part === "embed") timings.embed = ms;
+        if (part === "search") timings.search = ms;
+      },
+    });
+    return { geminiKey, chunks };
+  })();
+  // Handled here so a failure during the cache lookup isn't unhandled; a
+  // miss still awaits retrievalTask and sees the error.
+  retrievalTask.catch(() => {});
+
   const cacheStart = performance.now();
-  const cached = await getCachedAnswer(orgId, question, cacheScope);
+  const cached = await getCachedAnswer(orgId, searchQuery, cacheScope);
   timings.cacheLookup = Math.round(performance.now() - cacheStart);
   timings.cacheHit = Boolean(cached);
 
   if (cached) {
+    retrieval.abort();
+    if (timings.embedCalls) timings.embedDiscarded = true;
     // Always compose after cache hit — never store blended text in cache
     const composeStart = performance.now();
     const composed = await composeQualificationAnswer(cached.answer, {
@@ -208,8 +305,10 @@ async function runRagAnswer(
       visitorId: history?.visitorId,
       language,
       state,
+      memory,
       isKnowledgeAnswer: true,
       deferPersistence: true,
+      settings,
     });
     timings.compose = Math.round(performance.now() - composeStart);
     markFirstToken();
@@ -224,23 +323,11 @@ async function runRagAnswer(
       },
       chunks: [],
       pending: composed.pending,
+      contactAsk: composed.contactAsk,
     };
   }
 
-  const geminiKey = options.apiKey ?? (billingUserId
-    ? await resolveApiKey(billingUserId, "gemini")
-    : undefined);
-
-  const chunks = await searchSimilarChunks(orgId, question, {
-    limit,
-    threshold,
-    importJobId,
-    apiKey: geminiKey,
-    onTiming: (part, ms) => {
-      if (part === "embed") timings.embed = ms;
-      if (part === "search") timings.search = ms;
-    },
-  });
+  const { geminiKey, chunks } = await retrievalTask;
 
   if (chunks.length === 0) {
     const noAnswer = await buildNoAnswerResponse(
@@ -248,7 +335,11 @@ async function runRagAnswer(
       language,
       question,
       history,
-      state
+      state,
+      memory,
+      settings,
+      options.knowledgeRevision,
+      timings
     );
     markFirstToken();
     options.onDelta?.(noAnswer.response.answer);
@@ -256,6 +347,7 @@ async function runRagAnswer(
       response: noAnswer.response,
       chunks,
       pending: noAnswer.pending,
+      contactAsk: noAnswer.contactAsk,
     };
   }
 
@@ -279,13 +371,17 @@ async function runRagAnswer(
     let citationIndices: number[] = [];
     let emittedFirstToken = false;
     try {
+      countCall(timings, "llmCalls");
       for await (const part of streamChatAnswer(
         question,
         chunks,
         model,
         language,
         geminiKey,
-        conversationContext
+        conversationContext,
+        settings,
+        options.signal,
+        { orgId, kind: "chat", source: usageSourceForChat(options.history) }
       )) {
         if (part.type === "delta") {
           if (!emittedFirstToken) {
@@ -298,6 +394,7 @@ async function runRagAnswer(
           fullText = part.fullText;
           canAnswer = part.canAnswer;
           citationIndices = part.citationIndices;
+          timings.llm = part.metrics;
         }
       }
       if (canAnswer && !fullText) {
@@ -313,13 +410,18 @@ async function runRagAnswer(
 
       // A malformed prefix has emitted no visible text. Retry once through
       // the strict JSON generator before failing the reserved request.
+      countCall(timings, "llmCalls");
+      timings.llmFallback = "malformed_prefix";
       generated = await generateChatAnswer(
         question,
         chunks,
         model,
         language,
         geminiKey,
-        conversationContext
+        conversationContext,
+        settings,
+        options.signal,
+        { orgId, kind: "chat_fallback", source: usageSourceForChat(options.history) }
       );
       if (generated.canAnswer && generated.answer) {
         markFirstToken();
@@ -327,13 +429,17 @@ async function runRagAnswer(
       }
     }
   } else {
+    countCall(timings, "llmCalls");
     generated = await generateChatAnswer(
       question,
       chunks,
       model,
       language,
       geminiKey,
-      conversationContext
+      conversationContext,
+      settings,
+      options.signal,
+      { orgId, kind: "chat", source: usageSourceForChat(options.history) }
     );
   }
   timings.geminiFull = Math.round(performance.now() - llmStart);
@@ -344,7 +450,11 @@ async function runRagAnswer(
       language,
       question,
       history,
-      state
+      state,
+      memory,
+      settings,
+      options.knowledgeRevision,
+      timings
     );
     markFirstToken();
     options.onDelta?.(noAnswer.response.answer);
@@ -352,6 +462,7 @@ async function runRagAnswer(
       response: noAnswer.response,
       chunks,
       pending: noAnswer.pending,
+      contactAsk: noAnswer.contactAsk,
     };
   }
 
@@ -376,8 +487,10 @@ async function runRagAnswer(
     visitorId: history?.visitorId,
     language,
     state,
+    memory,
     isKnowledgeAnswer: true,
     deferPersistence: true,
+    settings,
   });
   timings.compose = Math.round(performance.now() - composeStart);
 
@@ -391,7 +504,7 @@ async function runRagAnswer(
 
   const cacheWrite = {
     orgId,
-    question,
+    question: searchQuery,
     answer: generated.answer,
     citations: uniqueCitations,
     scope: cacheScope,
@@ -407,36 +520,9 @@ async function runRagAnswer(
     },
     chunks,
     pending: composed.pending,
+    contactAsk: composed.contactAsk,
     cacheWrite,
   };
-}
-
-function scheduleExecutionPostprocess(result: ChatExecutionResult): void {
-  if (result.stateUpdate) {
-    scheduleConversationStateMerge(result.stateUpdate);
-  }
-  saveHistory(
-    result.postprocess.orgId,
-    result.postprocess.question,
-    result.response,
-    result.postprocess.chunks,
-    result.postprocess.history
-  );
-  scheduleQualification(
-    result.postprocess.orgId,
-    result.postprocess.question,
-    result.response.answer,
-    result.postprocess.billingUserId,
-    result.postprocess.history
-  );
-  if (result.postprocess.cacheWrite) {
-    scheduleCachedAnswer(result.postprocess.cacheWrite);
-  }
-  scheduleChunkRetrievalLog({
-    orgId: result.postprocess.orgId,
-    chunks: result.postprocess.chunks,
-    citations: result.response.citations,
-  });
 }
 
 /**
@@ -465,15 +551,27 @@ function restoreCurrentChatStateFromMemory(
   }, state);
 }
 
+function languageOptions(settings: EffectiveAssistantSettings = DEFAULT_ASSISTANT_SETTINGS) {
+  return {
+    productTerms: settings.productTerms,
+    allowedLanguages: settings.allowedLanguages,
+    defaultLanguage: settings.defaultLanguage,
+  };
+}
+
 /** Legacy RAG-first execution (rollback when orchestrator disabled). */
 async function executeLegacyAnswer(
   orgId: string,
   question: string,
   options: AnswerOptions = {}
 ): Promise<ChatExecutionResult> {
-  const language = detectLanguage(question, options.browserLocale);
+  const language = detectLanguage(
+    question,
+    options.browserLocale,
+    languageOptions(options.assistantSettings)
+  );
   const timings: RagTimings = {};
-  const { response, chunks, cacheWrite } = await runRagAnswer(
+  const { response, chunks, cacheWrite, contactAsk } = await runRagAnswer(
     orgId,
     question,
     options,
@@ -483,6 +581,7 @@ async function executeLegacyAnswer(
   );
   return {
     response,
+    contactAsk,
     settlementState: null,
     timings,
     postprocess: {
@@ -492,8 +591,8 @@ async function executeLegacyAnswer(
       response,
       chunks,
       history: options.history,
-      billingUserId: options.billingUserId,
       cacheWrite,
+      analyticsEnabled: (options.assistantSettings ?? DEFAULT_ASSISTANT_SETTINGS).analyticsEnabled,
     },
   };
 }
@@ -508,12 +607,16 @@ async function executeOrchestratedAnswer(
 ): Promise<ChatExecutionResult> {
   const timer = createPerfTimer();
   const history = options.history;
-  let llmCalls = 0;
   let skippedRag = false;
   let classification = "unknown";
   let cacheHit = false;
+  const { messages, analyticsEnabled } = options.assistantSettings ?? DEFAULT_ASSISTANT_SETTINGS;
 
-  const language = detectLanguage(question, options.browserLocale);
+  const language = detectLanguage(
+    question,
+    options.browserLocale,
+    languageOptions(options.assistantSettings)
+  );
 
   timer.mark("state_start");
   const state = options.conversationState ?? await loadConversationState({
@@ -555,19 +658,79 @@ async function executeOrchestratedAnswer(
     memory: options.conversationMemory ?? EMPTY_CONVERSATION_MEMORY,
   });
 
-  // Merge once in memory for this turn; persist the combined change after the
-  // response so profile bookkeeping never delays the first token. A recall
-  // turn is read-only: its wording must never be misinterpreted as a new lead
-  // field (for example, "what is my company?").
-  const refreshedState = stateWithPreference;
-
   let response: ChatResponse;
   let chunks: RetrievalResult[] = [];
   let pendingIntent: PendingIntent | null = null;
+  let contactAsk = false;
   let cacheWrite: Parameters<typeof scheduleCachedAnswer>[0] | undefined;
-  const ragTimings: RagTimings = {};
+  const ragTimings: RagTimings = { pipelineStartedAt: timer.start };
 
-  if (memoryReference) {
+  // One chat_perf line per answer, on success and on failure. Durations are
+  // measured from the start of this pipeline (after the route's auth and
+  // preparation); call counts are the provider requests actually sent.
+  const logPerf = (outcome: "ok" | "error" | "cancelled", contactAskValue = false) =>
+    logChatPerf({
+      orgId,
+      requestId: options.requestId,
+      outcome,
+      at: new Date().toISOString(),
+      t_total: timer.total(),
+      t_state_load: tStateLoad,
+      t_embed: ragTimings.embed,
+      t_search: ragTimings.search,
+      t_llm: ragTimings.geminiFull,
+      t_llm_first_chunk: ragTimings.llm?.firstChunkMs,
+      t_first_token: ragTimings.geminiFirstToken,
+      t_compose: ragTimings.compose,
+      t_cache_lookup: ragTimings.cacheLookup,
+      t_contact: ragTimings.contactLookup,
+      skipped_rag: skippedRag,
+      cache_hit: cacheHit,
+      classification,
+      embed_calls: ragTimings.embedCalls ?? 0,
+      llm_calls: ragTimings.llmCalls ?? 0,
+      llm_fallback: ragTimings.llmFallback,
+      embed_discarded: ragTimings.embedDiscarded,
+      contact_source: ragTimings.contactSource,
+      contact_pages: ragTimings.contactPages,
+      contact_cached: ragTimings.contactCached,
+      need_rag: classified.needRag,
+      llm_chunks: ragTimings.llm?.chunks,
+      llm_prompt_tokens: ragTimings.llm?.promptTokens,
+      llm_output_tokens: ragTimings.llm?.outputTokens,
+      llm_thought_tokens: ragTimings.llm?.thoughtTokens,
+      llm_finish_reason: ragTimings.llm?.finishReason,
+      llm_no_answer_body_chars: ragTimings.llm?.noAnswerBodyChars,
+      contact_ask: contactAskValue,
+    });
+
+  // Only replaces a retrieval turn; lead-detail turns keep their own handling.
+  const preferenceOnly =
+    !memoryReference &&
+    classified.needRag &&
+    isPreferenceOnlyStatement(question, restoredState.contactPreference, contactPreference);
+
+  if (options.faqAnswer) {
+    skippedRag = true;
+    classification = "faq";
+    response = {
+      answer: options.faqAnswer,
+      citations: [],
+      available: true,
+      language,
+      kind: "answer",
+    };
+  } else if (preferenceOnly) {
+    // "Email me only, don't call" sets a preference; it is not a question.
+    skippedRag = true;
+    response = {
+      answer: getContactPreferenceAck(language, contactPreference, messages),
+      citations: [],
+      available: true,
+      language,
+      kind: "answer",
+    };
+  } else if (memoryReference) {
     skippedRag = true;
     response = {
       answer: memoryReference.answer,
@@ -584,7 +747,7 @@ async function executeOrchestratedAnswer(
     skippedRag = true;
     if (classified.kind === "clarification") {
       response = {
-        answer: getClarificationReply(language),
+        answer: getClarificationReply(language, messages),
         citations: [],
         available: true,
         language,
@@ -593,16 +756,16 @@ async function executeOrchestratedAnswer(
     } else if (classified.kind === "lead_answer") {
       const field =
         extraction.fields[0]?.field ??
-        refreshedState.pendingIntent?.field ??
+        stateWithPreference.pendingIntent?.field ??
         "phone";
-      const ack = getLeadFieldAck(language, field);
+      const ack = getLeadFieldAck(language, field, messages);
       const composed = await composeQualificationAnswer(ack, {
         question,
         kind: "ack",
         orgId,
         visitorId: history?.visitorId,
         language,
-        state: refreshedState,
+        state: stateWithPreference,
         suppressFollowUp: true,
         deferPersistence: true,
       });
@@ -613,9 +776,17 @@ async function executeOrchestratedAnswer(
         language,
         kind: "answer",
       };
+    } else if (classified.kind === "greeting") {
+      response = {
+        answer: getGreeting(language, messages),
+        citations: [],
+        available: true,
+        language,
+        kind: "answer",
+      };
     } else {
       response = {
-        answer: getGeneralAck(language),
+        answer: getGeneralAck(language, messages),
         citations: [],
         available: true,
         language,
@@ -624,22 +795,27 @@ async function executeOrchestratedAnswer(
     }
   } else {
     const ragQuestion = classified.residualQuestion ?? question;
-    const ragResult = await runRagAnswer(
-      orgId,
-      ragQuestion,
-      options,
-      language,
-      refreshedState,
-      ragTimings
-    );
+    let ragResult: Awaited<ReturnType<typeof runRagAnswer>>;
+    try {
+      ragResult = await runRagAnswer(
+        orgId,
+        ragQuestion,
+        options,
+        language,
+        stateWithPreference,
+        ragTimings
+      );
+    } catch (error) {
+      cacheHit = Boolean(ragTimings.cacheHit);
+      logPerf(options.signal?.aborted ? "cancelled" : "error");
+      throw error;
+    }
     response = ragResult.response;
     chunks = ragResult.chunks;
     pendingIntent = ragResult.pending;
+    contactAsk = ragResult.contactAsk;
     cacheWrite = ragResult.cacheWrite;
     cacheHit = Boolean(ragTimings.cacheHit);
-    if (!ragTimings.cacheHit && response.kind === "answer") {
-      llmCalls = 1;
-    }
   }
 
   if (skippedRag) {
@@ -657,42 +833,37 @@ async function executeOrchestratedAnswer(
     clearPending: classified.answeredPending,
     bumpIgnored: classified.ignoredPending && !classified.answeredPending,
     pendingIntent: pendingIntent ?? undefined,
-    contactPreference: refreshedState.contactPreference,
+    contactPreference: stateWithPreference.contactPreference,
   };
 
   const finalState = pendingIntent
-    ? applyConversationChanges(refreshedState, {
+    ? applyConversationChanges(stateWithPreference, {
         extracted: [],
         pendingIntent,
       })
-    : refreshedState;
+    : stateWithPreference;
 
-  logChatPerf({
-    orgId,
-    at: new Date().toISOString(),
-    t_total: timer.total(),
-    t_state_load: tStateLoad,
-    t_embed: ragTimings.embed,
-    t_search: ragTimings.search,
-    t_llm: ragTimings.geminiFull,
-    t_first_token: ragTimings.geminiFirstToken,
-    t_compose: ragTimings.compose,
-    t_cache_lookup: ragTimings.cacheLookup,
-    skipped_rag: skippedRag,
-    cache_hit: cacheHit,
-    classification,
-    llm_calls: llmCalls,
-    need_rag: classified.needRag,
-  });
+  logPerf("ok", contactAsk);
+
+  // pipelineStartedAt is a clock reading, not a duration; keep it internal.
+  const { pipelineStartedAt: _pipelineStartedAt, ...answerTimings } = ragTimings;
+  void _pipelineStartedAt;
 
   return {
     response,
+    contactAsk,
+    // With analytics off no lead fields are stored. The settlement merge keeps
+    // existing values when a field is null, so earlier leads are left as they are.
     settlementState: history?.visitorId
-      ? { ...finalState, visitorId: history.visitorId }
+      ? {
+          ...finalState,
+          ...(analyticsEnabled ? {} : { profile: null }),
+          visitorId: history.visitorId,
+        }
       : null,
     stateUpdate,
     timings: {
-      ...ragTimings,
+      ...answerTimings,
       state: tStateLoad,
       skippedRag,
       classification,
@@ -704,8 +875,8 @@ async function executeOrchestratedAnswer(
       response,
       chunks,
       history,
-      billingUserId: options.billingUserId,
       cacheWrite,
+      analyticsEnabled,
     },
   };
 }
@@ -720,38 +891,4 @@ export async function executeChatAnswer(
     return executeLegacyAnswer(orgId, question, options);
   }
   return executeOrchestratedAnswer(orgId, question, options);
-}
-
-export async function answerQuestionLegacy(
-  orgId: string,
-  question: string,
-  options: AnswerOptions = {}
-): Promise<ChatResponse> {
-  const result = await executeLegacyAnswer(orgId, question, options);
-  scheduleExecutionPostprocess(result);
-  return result.response;
-}
-
-export async function orchestrateAnswer(
-  orgId: string,
-  question: string,
-  options: AnswerOptions = {}
-): Promise<ChatResponse> {
-  const result = await executeOrchestratedAnswer(orgId, question, options);
-  scheduleExecutionPostprocess(result);
-  return result.response;
-}
-
-/**
- * Public entry used by chat routes.
- */
-export async function answerQuestion(
-  orgId: string,
-  question: string,
-  options: AnswerOptions = {}
-): Promise<ChatResponse> {
-  if (!isConversationOrchestratorEnabled()) {
-    return answerQuestionLegacy(orgId, question, options);
-  }
-  return orchestrateAnswer(orgId, question, options);
 }

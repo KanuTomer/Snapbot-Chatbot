@@ -1,28 +1,34 @@
-const STABLE_DATE_LOCALE = "en-US";
+// A fixed locale and time zone give the same output on the server and in
+// every browser, matching the rest of the app: "9 Nov 2026, 3:28 pm IST".
+const istDate = new Intl.DateTimeFormat("en-IN", {
+  timeZone: "Asia/Kolkata",
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
 
-/** SSR-safe date label (same output on Node server and browser). */
-export function formatStableDate(value: string | Date): string {
+const istDateTime = new Intl.DateTimeFormat("en-IN", {
+  timeZone: "Asia/Kolkata",
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+});
+
+function toDate(value: string | Date): Date | null {
   const date = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-
-  return date.toLocaleDateString(STABLE_DATE_LOCALE, {
-    year: "numeric",
-    month: "numeric",
-    day: "numeric",
-  });
+  return Number.isNaN(date.getTime()) ? null : date;
 }
 
-/** SSR-safe date+time label (same output on Node server and browser). */
-export function formatStableDateTime(value: string | Date): string {
-  const date = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
+/** SSR-safe date label in IST, e.g. "9 Nov 2026". */
+export function formatStableDate(value: string | Date): string {
+  const date = toDate(value);
+  return date ? istDate.format(date) : "";
+}
 
-  return date.toLocaleString(STABLE_DATE_LOCALE, {
-    year: "numeric",
-    month: "numeric",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    second: "2-digit",
-  });
+/** SSR-safe date and time label in IST, e.g. "9 Nov 2026, 3:28 pm IST". */
+export function formatStableDateTime(value: string | Date): string {
+  const date = toDate(value);
+  return date ? `${istDateTime.format(date)} IST` : "";
 }

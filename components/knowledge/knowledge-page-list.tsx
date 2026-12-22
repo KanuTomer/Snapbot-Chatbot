@@ -4,6 +4,7 @@ import { ExternalLink, FileText } from "lucide-react";
 import { DeletePageButton } from "@/components/knowledge/delete-page-button";
 import { EmptyState } from "@/components/layout/empty-state";
 import type { KnowledgePage } from "@/types";
+import { formatStableDate } from "@/lib/format/date";
 
 type KnowledgePageListProps = {
   orgId: string;
@@ -57,7 +58,7 @@ export function KnowledgePageList({
               )}
             </div>
             <span className="text-xs text-muted-foreground md:text-right">
-              {new Date(page.created_at).toLocaleDateString()}
+              {formatStableDate(page.created_at)}
             </span>
             <div className="flex items-center gap-1 md:justify-end">
               <a

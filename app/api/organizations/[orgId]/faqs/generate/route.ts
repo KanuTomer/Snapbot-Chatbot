@@ -1,12 +1,11 @@
 import { after, NextResponse } from "next/server";
 
-import { getAuthenticatedUser, verifyOrgMembership } from "@/lib/api/auth";
+import { getAuthenticatedUser, getOrgAccess } from "@/lib/api/auth";
 import {
-  assertUsageAllowed,
-  getBillingUserForOrg,
-  isUsageLimitError,
-  usageLimitResponse,
-} from "@/lib/billing/enforcement";
+  assertNotInMaintenance,
+  isMaintenanceError,
+  maintenanceResponse,
+} from "@/lib/system/maintenance";
 import { processFaqGeneration } from "@/lib/faqs/generate-faqs";
 import { createClient } from "@/lib/supabase/server";
 import { generateFaqsSchema } from "@/lib/validations/faq";
@@ -22,7 +21,7 @@ export async function POST(request: Request, context: RouteContext) {
   }
 
   const { orgId } = await context.params;
-  const membership = await verifyOrgMembership(orgId, user.id);
+  const membership = await getOrgAccess(orgId);
   if (!membership) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
@@ -70,12 +69,10 @@ export async function POST(request: Request, context: RouteContext) {
       ? `FAQs from ${importJob.source_url}`
       : "FAQs from knowledge base");
 
-  const billingUserId = await getBillingUserForOrg(orgId);
-
   try {
-    await assertUsageAllowed(billingUserId, "generate_faq", { orgId });
+    await assertNotInMaintenance();
   } catch (error) {
-    if (isUsageLimitError(error)) return usageLimitResponse(error);
+    if (isMaintenanceError(error)) return maintenanceResponse(error);
     throw error;
   }
 

@@ -5,11 +5,10 @@ type PublicEnums = Database["public"]["Enums"];
 export type FaqGenerationStatus = PublicEnums["faq_generation_status"];
 export type FaqSetStatus = PublicEnums["faq_set_status"];
 export type ImportJobStatus = PublicEnums["import_job_status"];
-export type OrganizationRole = PublicEnums["organization_role"];
+/** Org access derived from the staff list: staff admins are "owner", developers "admin". */
+export type OrganizationRole = "owner" | "admin" | "member";
 export type ApiProvider = PublicEnums["api_provider"];
-export type PaymentStatus = PublicEnums["payment_status"];
 export type PlatformRole = PublicEnums["platform_role"];
-export type SubscriptionStatus = PublicEnums["subscription_status"];
 
 // These are CHECK-constrained text columns rather than Postgres enums, so the
 // generated file correctly leaves them as strings. Keep the application-level
@@ -19,7 +18,7 @@ export type ImportSourceType = "url" | "file";
 export type LeadStatus =
   | "new"
   | "contacted"
-  | "whatsapp_sent"
+  | "whatsapp_initiated"
   | "converted"
   | "lost";
 export type NotificationChannel = "whatsapp" | "email" | "sms" | "telegram";
@@ -31,8 +30,6 @@ export type Profile = {
   full_name: string | null;
   avatar_url: string | null;
   platform_role?: PlatformRole;
-  razorpay_customer_id?: string | null;
-  suspended_at?: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -42,16 +39,10 @@ export type Organization = {
   name: string;
   slug: string;
   widget_key?: string | null;
+  /** Off: no history, retrieval logs, qualification, geo, lead fields or contact asks. */
+  analytics_enabled?: boolean;
   created_at: string;
   updated_at: string;
-};
-
-export type OrganizationMember = {
-  id: string;
-  organization_id: string;
-  user_id: string;
-  role: OrganizationRole;
-  created_at: string;
 };
 
 export type OrganizationWithRole = Organization & {
@@ -200,6 +191,10 @@ export type ChatContactInfo = {
   emails: string[];
   phones: string[];
   tollFree: string[];
+  /** Configured WhatsApp numbers, shown as wa.me links. */
+  whatsapp?: string[];
+  /** Labels for configured entries, keyed by the number or email as listed. */
+  labels?: Record<string, string>;
 };
 
 export type ChatResponseKind = "answer" | "no_answer" | "service_unavailable";
@@ -211,6 +206,11 @@ export type ChatResponse = {
   language: ChatLanguage;
   kind: ChatResponseKind;
   contact?: ChatContactInfo;
+  /**
+   * Whether clients show the "reach us directly" list. The server decides, so
+   * clients don't guess from the reply's wording.
+   */
+  showContactBlock?: boolean;
 };
 
 export type WidgetThemeId =
@@ -230,6 +230,7 @@ export type WidgetIconPreset =
   | "sparkles_ai";
 
 export type ChatModelId =
+  | "gemini-3.1-flash-lite"
   | "gemini-3.5-flash-lite"
   | "gemini-3.6-flash"
   | "gemini-2.5-flash"
@@ -259,17 +260,27 @@ export type WidgetSettings = {
   theme: WidgetThemeId;
   iconPreset: WidgetIconPreset;
   iconUrl: string | null;
-  chatModel: ChatModelId;
+  /** Null: the project follows the platform default model (Admin → AI and keys). */
+  chatModel: ChatModelId | null;
   welcomeMessage: string | null;
   launcherHint: string | null;
   showPoweredBy: boolean;
   poweredByText: string | null;
   poweredByUrl: string | null;
   customColors: WidgetThemeColors | null;
+  /** fixed: always the theme. auto: darkColors on dark sites. */
+  colorMode: WidgetColorMode;
+  darkColors: WidgetThemeColors | null;
   approvedOrigins: string[];
+  openAnimation: WidgetOpenAnimation;
   createdAt: string;
   updatedAt: string;
 };
+
+export type WidgetColorMode = "fixed" | "auto";
+
+/** How the widget panel opens and closes; see WIDGET_OPEN_ANIMATIONS. */
+export type WidgetOpenAnimation = "reveal" | "pop" | "slide" | "fade" | "none";
 
 export type WidgetSuggestedFaq = {
   question: string;
@@ -284,83 +295,15 @@ export type WidgetPublicConfig = {
   title: string;
   theme: WidgetThemeId;
   colors: WidgetThemeColors;
+  colorMode: WidgetColorMode;
+  /** Used on dark sites when colorMode is auto. */
+  darkColors: WidgetThemeColors | null;
   icon: WidgetIconConfig;
   welcomeMessage: string;
   launcherHint?: string | null;
   suggestedFaqs: WidgetSuggestedFaq[];
   branding?: WidgetBranding;
-};
-
-export type Plan = {
-  id: string;
-  slug: string;
-  name: string;
-  price_inr: number;
-  billing_interval: string;
-  credits_monthly: number;
-  max_chatbots: number;
-  max_websites: number;
-  max_pages: number;
-  max_messages: number;
-  max_resyncs: number;
-  max_faq_generations: number;
-  allow_custom_api: boolean;
-  allow_managed_api: boolean;
-  allow_white_label: boolean;
-  allow_api_access: boolean;
-  max_team_members: number;
-  trial_days: number;
-  active: boolean;
-  razorpay_plan_id: string | null;
-  created_at: string;
-  updated_at: string;
-};
-
-export type Subscription = {
-  id: string;
-  user_id: string;
-  plan_id: string;
-  status: SubscriptionStatus;
-  starts_at: string;
-  expires_at: string | null;
-  trial_ends_at: string | null;
-  billing_period_start: string | null;
-  auto_renew: boolean;
-  grace_ends_at: string | null;
-  razorpay_subscription_id: string | null;
-  razorpay_plan_id: string | null;
-  credits_remaining: number;
-  metadata: Record<string, unknown>;
-  created_at: string;
-  updated_at: string;
-};
-
-export type UsageTracking = {
-  id: string;
-  user_id: string;
-  period: string;
-  messages_used: number;
-  credits_used: number;
-  pages_indexed: number;
-  crawls_used: number;
-  resyncs_used: number;
-  faq_generations_used: number;
-  created_at: string;
-  updated_at: string;
-};
-
-export type UserApiKey = {
-  id: string;
-  user_id: string;
-  provider: ApiProvider;
-  encrypted_key: string;
-  key_hint: string | null;
-  active: boolean;
-  validation_status: "pending" | "valid" | "invalid";
-  last_validated_at: string | null;
-  validation_error_code: string | null;
-  created_at: string;
-  updated_at: string;
+  animation: WidgetOpenAnimation;
 };
 
 export type ChatStreamEvent =
@@ -378,37 +321,3 @@ export type ChatStreamEvent =
     }
   | { type: "error"; data: { message: string; requestId: string } };
 
-export type UserApiToken = {
-  id: string;
-  user_id: string;
-  name: string;
-  token_hash: string;
-  token_prefix: string;
-  scopes: string[];
-  last_used_at: string | null;
-  created_at: string;
-};
-
-export type Invoice = {
-  id: string;
-  user_id: string;
-  subscription_id: string | null;
-  razorpay_invoice_id: string | null;
-  razorpay_payment_id: string | null;
-  amount_inr: number;
-  status: PaymentStatus;
-  description: string | null;
-  created_at: string;
-};
-
-export type Payment = {
-  id: string;
-  user_id: string;
-  invoice_id: string | null;
-  razorpay_payment_id: string | null;
-  razorpay_order_id: string | null;
-  amount_inr: number;
-  status: PaymentStatus;
-  metadata: Record<string, unknown>;
-  created_at: string;
-};

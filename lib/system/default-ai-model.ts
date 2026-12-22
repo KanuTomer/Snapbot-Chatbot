@@ -1,6 +1,7 @@
-import { getSystemSetting } from "@/lib/billing/usage";
+import { getSystemSetting } from "@/lib/system/settings";
+import { localChatModel } from "@/lib/providers/local-dev";
 
-export const FALLBACK_MODEL = "gemini-3.5-flash-lite";
+export const FALLBACK_MODEL = "gemini-3.1-flash-lite";
 
 export const CHAT_MODEL_ID_PATTERN = /^[a-z0-9][a-z0-9.-]*$/;
 
@@ -15,6 +16,8 @@ function normalizeModel(value: unknown): string | null {
 }
 
 export async function getDefaultChatModel(): Promise<string> {
+  const local = normalizeModel(localChatModel());
+  if (local) return local;
   const raw = await getSystemSetting<unknown>("default_ai_model", null);
   return normalizeModel(raw) ?? FALLBACK_MODEL;
 }

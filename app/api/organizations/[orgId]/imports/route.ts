@@ -1,12 +1,11 @@
 import { after, NextResponse } from "next/server";
 
-import { getAuthenticatedUser, verifyOrgMembership } from "@/lib/api/auth";
+import { getAuthenticatedUser, getOrgAccess } from "@/lib/api/auth";
 import {
-  assertUsageAllowed,
-  getBillingUserForOrg,
-  isUsageLimitError,
-  usageLimitResponse,
-} from "@/lib/billing/enforcement";
+  assertNotInMaintenance,
+  isMaintenanceError,
+  maintenanceResponse,
+} from "@/lib/system/maintenance";
 import { processImportJob } from "@/lib/imports/process-import";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -23,7 +22,7 @@ export async function POST(request: Request, context: RouteContext) {
   }
 
   const { orgId } = await context.params;
-  const membership = await verifyOrgMembership(orgId, user.id);
+  const membership = await getOrgAccess(orgId);
   if (!membership) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
@@ -43,13 +42,10 @@ export async function POST(request: Request, context: RouteContext) {
     );
   }
 
-  const billingUserId = await getBillingUserForOrg(orgId);
-
   try {
-    await assertUsageAllowed(billingUserId, "create_website", { orgId });
-    await assertUsageAllowed(billingUserId, "crawl", { orgId });
+    await assertNotInMaintenance();
   } catch (error) {
-    if (isUsageLimitError(error)) return usageLimitResponse(error);
+    if (isMaintenanceError(error)) return maintenanceResponse(error);
     throw error;
   }
 
@@ -86,7 +82,7 @@ export async function GET(_request: Request, context: RouteContext) {
   }
 
   const { orgId } = await context.params;
-  const membership = await verifyOrgMembership(orgId, user.id);
+  const membership = await getOrgAccess(orgId);
   if (!membership) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
@@ -112,7 +108,7 @@ export async function DELETE(request: Request, context: RouteContext) {
   }
 
   const { orgId } = await context.params;
-  const membership = await verifyOrgMembership(orgId, user.id);
+  const membership = await getOrgAccess(orgId);
   if (!membership) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }

@@ -2,7 +2,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { embedTexts } from "@/lib/gemini/embeddings";
 import { toPgVector } from "@/lib/rag/vector";
-import { getBillingUserForOrg } from "@/lib/billing/usage";
 import { resolveApiKey } from "@/lib/providers/resolver";
 import { chunkMarkdown, estimateTokenCount } from "@/lib/rag/chunker";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -23,6 +22,8 @@ type PageToIndex = {
 type IndexImportJobOptions = {
   /** Use service-role client (required for background `after()` file imports). */
   useAdmin?: boolean;
+  /** Index only these pages of the job (a resync's newly staged pages). */
+  pageIds?: string[];
 };
 
 async function resolveIndexClient(useAdmin?: boolean): Promise<IndexClient> {
@@ -53,10 +54,7 @@ export async function indexImportedPage(pageId: string): Promise<number> {
   }
 
   const pageData = page as unknown as PageToIndex;
-  const billingUserId = await getBillingUserForOrg(
-    pageData.import_jobs.organization_id
-  );
-  const geminiKey = await resolveApiKey(billingUserId, "gemini");
+  const geminiKey = await resolveApiKey("gemini");
   const chunkCount = await indexPageRecord(pageData, geminiKey, supabase);
 
   return chunkCount;
@@ -69,7 +67,7 @@ export async function indexImportJob(
 ): Promise<number> {
   const supabase = await resolveIndexClient(options?.useAdmin);
 
-  const { data: pages, error } = await supabase
+  let query = supabase
     .from("imported_pages")
     .select(
       `
@@ -82,6 +80,13 @@ export async function indexImportJob(
     `
     )
     .eq("import_job_id", jobId);
+
+  if (options?.pageIds) {
+    if (options.pageIds.length === 0) return 0;
+    query = query.in("id", options.pageIds);
+  }
+
+  const { data: pages, error } = await query;
 
   if (error) {
     throw new Error(error.message);
@@ -135,8 +140,7 @@ export async function indexOrganizationContent(
     return { pagesIndexed: 0, chunksIndexed: 0 };
   }
 
-  const billingUserId = await getBillingUserForOrg(orgId);
-  const geminiKey = await resolveApiKey(billingUserId, "gemini");
+  const geminiKey = await resolveApiKey("gemini");
 
   let chunksIndexed = 0;
   for (const page of pages) {
@@ -173,7 +177,10 @@ async function indexPageRecord(
   // cached answers in the same transaction as that deletion.
   if (chunks.length === 0) return 0;
 
-  const embeddings = await embedTexts(chunks, "document", apiKey);
+  const embeddings = await embedTexts(chunks, "document", apiKey, {
+    orgId: organizationId,
+    kind: "index_embedding",
+  });
 
   const records = chunks.map((content, index) => ({
     organization_id: organizationId,

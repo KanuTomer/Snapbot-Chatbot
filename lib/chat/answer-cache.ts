@@ -16,6 +16,8 @@ export type AnswerCacheScope = {
   threshold?: number | null;
   language: ChatLanguage;
   knowledgeRevision?: number;
+  /** Assistant settings fingerprint, so editing any setting stops reusing old answers. */
+  settingsFingerprint?: string;
 };
 
 function normalizeQuestion(question: string): string {
@@ -73,6 +75,7 @@ export async function buildAnswerCacheFingerprint(
     limit,
     threshold,
     language: scope.language,
+    settings: scope.settingsFingerprint ?? null,
   });
   return createHash("sha256").update(payload).digest("hex").slice(0, 40);
 }

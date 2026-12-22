@@ -5,9 +5,14 @@ export type ChatPerfTimings = {
   t_embed?: number;
   t_search?: number;
   t_llm?: number;
+  /** Gemini request start to its first streamed chunk (provider wait). */
+  t_llm_first_chunk?: number;
+  /** Answer-pipeline start to the first visible text, on every path. */
   t_first_token?: number;
   t_compose?: number;
   t_cache_lookup?: number;
+  /** No-answer contact lookup (0 when it came from the per-revision cache). */
+  t_contact?: number;
   t_prepare?: number;
   t_authorization?: number;
   t_rate_limit?: number;
@@ -21,13 +26,34 @@ export type ChatPerfFlags = {
   skipped_rag?: boolean;
   cache_hit?: boolean;
   classification?: string;
+  /** Embedding requests sent, including failed ones. */
+  embed_calls?: number;
+  /** Generation requests sent, including failures and the JSON fallback. */
   llm_calls?: number;
+  llm_fallback?: string;
+  /** Retrieval started with the cache lookup and dropped on a hit. */
+  embed_discarded?: boolean;
+  /** Imported pages read by the contact lookup (0 on a cached result). */
+  /** "configured_only" skips the imported-page scan. */
+  contact_source?: string;
+  contact_pages?: number;
+  contact_cached?: boolean;
   need_rag?: boolean;
+  llm_chunks?: number;
+  llm_prompt_tokens?: number;
+  llm_output_tokens?: number;
+  llm_thought_tokens?: number;
+  llm_finish_reason?: string;
+  llm_no_answer_body_chars?: number;
+  contact_ask?: boolean;
 };
 
 export type ChatPerfLog = ChatPerfTimings &
   ChatPerfFlags & {
     orgId: string;
+    /** Same ID as the route's `chat_request_perf` line and response header. */
+    requestId?: string;
+    outcome?: "ok" | "error" | "cancelled";
     at: string;
   };
 

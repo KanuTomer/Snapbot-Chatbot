@@ -39,19 +39,52 @@ describe("provider error alert privacy", () => {
     expect(html).not.toMatch(/question|user email|stack trace|plan details/i);
   });
 
-  it("does not send anywhere unless both key and recipient are configured", async () => {
+  it("does not send anywhere without a recipient", async () => {
     vi.stubEnv("RESEND_API_KEY", "test-key");
+    vi.stubEnv("EMAIL_FROM", "SnapBot <alerts@example.com>");
     vi.stubEnv("PROVIDER_ALERT_EMAIL", "");
     const fetchSpy = vi.fn();
     vi.stubGlobal("fetch", fetchSpy);
 
-    const result = await sendProviderErrorAlert({
-      provider: "gemini",
-      operation: "chat",
-      errorCode: "provider_failure",
-    });
+    const result = await sendProviderErrorAlert(
+      { provider: "gemini", operation: "chat", errorCode: "provider_failure" },
+      [],
+    );
 
     expect(result.devMode).toBe(true);
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("does not send without a sender address", async () => {
+    vi.stubEnv("RESEND_API_KEY", "test-key");
+    vi.stubEnv("EMAIL_FROM", "");
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+
+    const result = await sendProviderErrorAlert(
+      { provider: "gemini", operation: "chat", errorCode: "provider_failure" },
+      ["admin@example.com"],
+    );
+
+    expect(result.devMode).toBe(true);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("emails the admins in one message", async () => {
+    vi.stubEnv("RESEND_API_KEY", "test-key");
+    vi.stubEnv("EMAIL_FROM", "SnapBot <alerts@example.com>");
+    vi.stubEnv("PROVIDER_ALERT_EMAIL", "");
+    const fetchSpy = vi.fn<typeof fetch>(async () => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchSpy);
+
+    const result = await sendProviderErrorAlert(
+      { provider: "firecrawl", operation: "crawl", errorCode: "authentication_failed" },
+      ["a@example.com", "b@example.com", "a@example.com"],
+    );
+
+    expect(result.ok).toBe(true);
+    const body = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body));
+    expect(body.to).toEqual(["a@example.com", "b@example.com"]);
+    expect(body.from).toBe("SnapBot <alerts@example.com>");
   });
 });

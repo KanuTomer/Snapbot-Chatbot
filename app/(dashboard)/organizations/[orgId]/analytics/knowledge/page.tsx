@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { BookOpen, Gauge, MessageSquareWarning, Puzzle } from "lucide-react";
 
 import { KbAnalyticsView } from "@/components/analytics/kb-analytics";
+import { AnalyticsOffNotice } from "@/components/analytics/analytics-off-notice";
 import { PageHeader } from "@/components/layout/page-header";
 import { StatCard } from "@/components/layout/stat-card";
 import { FadeIn } from "@/components/motion/fade-in";
@@ -38,11 +39,12 @@ export default async function KbAnalyticsPage({ params }: KbAnalyticsPageProps) 
         description="Page and chunk usage, answer coverage, and knowledge gaps"
         backHref={`/organizations/${orgId}`}
         breadcrumbs={[
-          { label: "Organizations", href: "/organizations" },
+          { label: "Projects", href: "/organizations" },
           { label: organization.name, href: `/organizations/${orgId}` },
           { label: "KB insights" },
         ]}
       />
+      {organization.analytics_enabled === false && <AnalyticsOffNotice orgId={orgId} />}
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard

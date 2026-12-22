@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 
 import {
   deleteOrganizationAction,
+  setOrganizationAnalyticsAction,
   updateOrganizationAction,
 } from "@/lib/actions/organization";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -24,6 +25,9 @@ type OrganizationSettingsFormProps = {
   name: string;
   slug: string;
   isOwner: boolean;
+  analyticsEnabled: boolean;
+  /** An optional alerts section, placed before the danger zone. */
+  alerts?: React.ReactNode;
 };
 
 export function OrganizationSettingsForm({
@@ -31,6 +35,8 @@ export function OrganizationSettingsForm({
   name,
   slug,
   isOwner,
+  analyticsEnabled,
+  alerts,
 }: OrganizationSettingsFormProps) {
   const router = useRouter();
 
@@ -43,11 +49,21 @@ export function OrganizationSettingsForm({
     null
   );
 
+  const [analyticsState, analyticsAction, analyticsPending] = useActionState(
+    async () => {
+      const result = await setOrganizationAnalyticsAction(orgId, !analyticsEnabled);
+      if (!result.success) return { error: result.error };
+      router.refresh();
+      return null;
+    },
+    null
+  );
+
   const [deleteState, deleteAction, deletePending] = useActionState(
     async () => {
       if (
         !confirm(
-          "Delete this organization permanently? All imports, knowledge, FAQs, and widget settings will be removed."
+          "Delete this project permanently? All imports, knowledge, FAQs, and widget settings will be removed."
         )
       ) {
         return null;
@@ -66,7 +82,7 @@ export function OrganizationSettingsForm({
       <Card>
         <CardHeader>
           <CardTitle>General</CardTitle>
-          <CardDescription>Rename your organization</CardDescription>
+          <CardDescription>Rename this project</CardDescription>
         </CardHeader>
         <CardContent>
           <form action={updateAction} className="space-y-4">
@@ -77,11 +93,11 @@ export function OrganizationSettingsForm({
             )}
             {updateState?.success && (
               <Alert>
-                <AlertDescription>Organization updated.</AlertDescription>
+                <AlertDescription>Project updated.</AlertDescription>
               </Alert>
             )}
             <div className="space-y-2">
-              <Label htmlFor="name">Organization name</Label>
+              <Label htmlFor="name">Project name</Label>
               <Input id="name" name="name" defaultValue={name} required />
             </div>
             <div className="space-y-2">
@@ -98,12 +114,49 @@ export function OrganizationSettingsForm({
         </CardContent>
       </Card>
 
+      <Card>
+        <CardHeader>
+          <CardTitle>Analytics &amp; lead processing</CardTitle>
+          <CardDescription>
+            {analyticsEnabled
+              ? "On: conversations are saved, leads are analysed with AI, visits and locations are tracked, and the assistant asks for contact details."
+              : "Off: the chatbot only answers questions. Nothing is saved for analytics, no AI lead analysis runs, and the assistant never asks for contact details."}
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {analyticsState?.error && (
+            <Alert variant="destructive" className="mb-4">
+              <AlertDescription>{analyticsState.error}</AlertDescription>
+            </Alert>
+          )}
+          <form action={analyticsAction} className="flex items-center gap-3">
+            <Button
+              type="submit"
+              variant={analyticsEnabled ? "outline" : "default"}
+              disabled={analyticsPending || !isOwner}
+            >
+              {analyticsPending
+                ? "Saving..."
+                : analyticsEnabled
+                  ? "Turn analytics off"
+                  : "Turn analytics on"}
+            </Button>
+            <span className="text-sm text-muted-foreground">
+              Currently {analyticsEnabled ? "on" : "off"}. Data already saved is kept.
+              {!isOwner && " Only SnapBot admins can change this."}
+            </span>
+          </form>
+        </CardContent>
+      </Card>
+
+      {alerts}
+
       {isOwner && (
         <Card className="border-destructive/30">
           <CardHeader>
             <CardTitle className="text-destructive">Danger zone</CardTitle>
             <CardDescription>
-              Permanently delete this organization and all its data.
+              Permanently delete this project and all its data.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -118,7 +171,7 @@ export function OrganizationSettingsForm({
                 variant="destructive"
                 disabled={deletePending}
               >
-                {deletePending ? "Deleting..." : "Delete organization"}
+                {deletePending ? "Deleting..." : "Delete project"}
               </Button>
             </form>
           </CardContent>

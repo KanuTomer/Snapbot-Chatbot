@@ -6,6 +6,7 @@ export type TurnKind =
   | "mixed"
   | "new_question"
   | "general"
+  | "greeting"
   | "clarification";
 
 export type Classification = {
@@ -18,6 +19,11 @@ export type Classification = {
 
 const GENERAL_RE =
   /^(?:(?:thanks?|thank you|thx)(?:\s+(?:so much|very much|for\s+(?:the\s+|your\s+)?(?:explanation|help|answer|information|details|clarification)))?|ok|okay|sure|yes|yep|yeah|haan|han|ji|cool|great|nice|👍|🙏|ok done|done)[.!]*$/i;
+
+// A greeting on its own ("hi", "hello ji", "नमस्ते"). A greeting followed by a
+// question doesn't match, so it still goes to retrieval.
+const GREETING_RE =
+  /^(?:hi+|hey+|hello+|helo|hiya|namaste|namaskar|namaskaar|good\s+(?:morning|afternoon|evening)|नमस्ते|नमस्कार|हाय|हेलो|हैलो)(?:\s+(?:there|ji|sir|madam|team|all|everyone))?[\s.!,👋🙏]*$/iu;
 
 const CLARIFICATION_RE =
   /\b(why (do )?you (need|ask|want)|kyun (chahiye|pooch)|why ask|why need)\b/i;
@@ -76,6 +82,16 @@ export function classifyTurn(input: {
   if (CLARIFICATION_RE.test(text)) {
     return {
       kind: "clarification",
+      needRag: false,
+      residualQuestion: null,
+      answeredPending: false,
+      ignoredPending: Boolean(input.pending),
+    };
+  }
+
+  if (GREETING_RE.test(text)) {
+    return {
+      kind: "greeting",
       needRag: false,
       residualQuestion: null,
       answeredPending: false,

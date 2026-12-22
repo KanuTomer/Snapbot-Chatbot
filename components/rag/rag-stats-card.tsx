@@ -7,6 +7,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { formatStableDateTime } from "@/lib/format/date";
 
 type RagStatsCardProps = {
   orgId: string;
@@ -37,7 +38,7 @@ export async function RagStatsCard({ orgId }: RagStatsCardProps) {
         {stats.lastIndexedAt && (
           <p className="text-xs text-muted-foreground">
             Last indexed{" "}
-            {new Date(stats.lastIndexedAt).toLocaleString()}
+            {formatStableDateTime(stats.lastIndexedAt)}
           </p>
         )}
         <ReindexButton orgId={orgId} />

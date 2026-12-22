@@ -6,6 +6,8 @@ export type ConversationMemoryTurn = {
   role: "user" | "assistant";
   text: string;
   citations?: PublicChatCitation[];
+  /** Set on an assistant turn that asked the visitor for contact details. */
+  contactAsk?: true;
 };
 
 export type ConversationMemory = {
@@ -66,6 +68,9 @@ export function parseConversationMemory(value: unknown): ConversationMemory {
           ...(Array.isArray(turn.citations)
             ? { citations: turn.citations.filter(isPublicCitation).slice(0, 3) }
             : {}),
+          ...(turn.role === "assistant" && turn.contactAsk === true
+            ? { contactAsk: true as const }
+            : {}),
         }))
         .filter((turn) => Boolean(turn.text))
         .slice(-MAX_MEMORY_TURNS)
@@ -88,11 +93,17 @@ export function buildConversationMemoryUpdate(input: {
   question: string;
   answer: string;
   citations: PublicChatCitation[];
+  contactAsk?: boolean;
 }): ConversationMemory {
   return parseConversationMemory({
     turns: [
       { role: "user", text: input.question },
-      { role: "assistant", text: input.answer, citations: input.citations },
+      {
+        role: "assistant",
+        text: input.answer,
+        citations: input.citations,
+        ...(input.contactAsk ? { contactAsk: true } : {}),
+      },
     ],
   });
 }
@@ -125,6 +136,46 @@ export function conversationContextForPrompt(
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+const FOLLOW_UP_REFERENCE =
+  /\b(?:it|its|it's|this|that|these|those|they|them|their|same|one|ones)\b|\b(?:iska|iski|iske|uska|uski|uske|ye|yeh|woh|wo)\b|इसका|इसकी|इसके|उसका|उसकी|उसके/i;
+const MAX_FOLLOW_UP_WORDS = 8;
+
+/**
+ * Search text for retrieval and the answer cache. A short follow-up that
+ * refers back ("Does it have AC?", "and its mileage?") carries no subject of
+ * its own, so it is searched together with the visitor's previous message.
+ * The model still sees the visitor's exact wording.
+ */
+function isReferringFollowUp(text: string): boolean {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  return (
+    words.length > 0 &&
+    words.length <= MAX_FOLLOW_UP_WORDS &&
+    FOLLOW_UP_REFERENCE.test(text)
+  );
+}
+
+export function followUpRetrievalQuery(
+  question: string,
+  memory: ConversationMemory | null | undefined
+): string {
+  const trimmed = question.trim();
+  if (!isReferringFollowUp(trimmed)) return trimmed;
+
+  // Walk back through earlier follow-ups ("and its mileage?") to the visitor
+  // message that named the subject, using at most three earlier messages.
+  const context: string[] = [];
+  const earlierQuestions = parseConversationMemory(memory ?? undefined)
+    .turns.filter((turn) => turn.role === "user")
+    .reverse()
+    .slice(0, 3);
+  for (const turn of earlierQuestions) {
+    context.unshift(turn.text);
+    if (!isReferringFollowUp(turn.text)) break;
+  }
+  return context.length ? `${context.join(" ")} ${trimmed}` : trimmed;
 }
 
 function asksForSources(question: string): boolean {
