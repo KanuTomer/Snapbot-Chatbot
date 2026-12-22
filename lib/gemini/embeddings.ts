@@ -16,7 +16,8 @@ import { aiProviderForKey } from "@/lib/openai/client";
 import { wrapProviderError } from "@/lib/providers/provider-error";
 
 export const EMBEDDING_MODEL = "gemini-embedding-001";
-export const OPENAI_EMBEDDING_MODEL = "text-embedding-3-small";
+/** The small model barely matches Hindi questions to English content; this one does. */
+export const OPENAI_EMBEDDING_MODEL = "text-embedding-3-large";
 export const EMBEDDING_DIMENSION = 768;
 
 export type EmbeddingTask = "document" | "query";

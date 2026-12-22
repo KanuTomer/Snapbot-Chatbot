@@ -166,6 +166,8 @@ describe("the app's features on an OpenAI key", () => {
     expect(await generateFaqsFromContent("Hours", 5, KEY, "gpt-6-luna")).toEqual([
       { question: "When?", answer: "10 to 7." },
     ]);
+    // Asked for a bare list, OpenAI's JSON mode returns only the first item.
+    expect(sentBody(0).messages[0].content).toContain('"faqs": [');
   });
 
   it("asks for embeddings that fit the database column", async () => {
@@ -173,6 +175,6 @@ describe("the app's features on an OpenAI key", () => {
       json({ data: [{ embedding: Array(768).fill(1) }], usage: { prompt_tokens: 2 } })
     );
     expect(await embedText("Hours", "query", KEY)).toHaveLength(768);
-    expect(sentBody(0)).toEqual({ model: "text-embedding-3-small", input: "Hours", dimensions: 768 });
+    expect(sentBody(0)).toEqual({ model: "text-embedding-3-large", input: "Hours", dimensions: 768 });
   });
 });

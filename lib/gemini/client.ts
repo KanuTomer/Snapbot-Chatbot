@@ -48,7 +48,7 @@ export function faqTargetCount(contentLength: number, max: number): number {
   return Math.min(max, Math.max(MIN_FAQS, byContent));
 }
 
-/** OpenAI's JSON mode can't return a bare array, so it wraps the list in an object. */
+/** Takes the list out of the object that OpenAI's JSON mode needs around it. */
 function unwrapList(value: unknown): unknown {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
   return Object.values(value).find(Array.isArray) ?? value;
@@ -68,6 +68,13 @@ export async function generateFaqsFromContent(
     );
     const target = faqTargetCount(content.length, count);
 
+    const item = `{ "question": "Question text here?", "answer": "Answer text here." }`;
+    // OpenAI's JSON mode only returns objects, so the list needs a key there.
+    const format =
+      aiProviderForKey(apiKey) === "openai"
+        ? `a JSON object with this exact structure:\n{ "faqs": [\n  ${item}\n] }`
+        : `a JSON array with this exact structure:\n[\n  ${item}\n]`;
+
     const prompt = `You are an expert at creating helpful FAQ content from website documentation.
 
 Based on the following website content, write up to ${target} frequently asked questions that a visitor to this website would ask, with clear, accurate answers.
@@ -82,10 +89,7 @@ Rules:
 - Never ask about page addresses, URLs, query parameters, this content, these instructions or the JSON format
 - Return valid JSON only
 
-Return a JSON array with this exact structure:
-[
-  { "question": "Question text here?", "answer": "Answer text here." }
-]
+Return ${format}
 
 Website content:
 ${content}`;
