@@ -68,6 +68,7 @@ export default async function AdminAiPage() {
         .order("model"),
     ]);
 
+  const openai = configs?.find((config) => config.provider === "openai");
   const gemini = configs?.find((config) => config.provider === "gemini");
   const firecrawl = configs?.find((config) => config.provider === "firecrawl");
   const models = modelOptions.models.map((model) => ({ ...model, chat: isChatModelId(model.id) }));
@@ -93,9 +94,15 @@ export default async function AdminAiPage() {
           icon={Cpu}
         />
         <StatCard
-          label="Gemini"
-          value={keyStatus(gemini)}
-          description={connection ? CONNECTION_LABEL[connection] : "Chat, search and FAQs need it"}
+          label="AI provider"
+          value={openai?.active ? "OpenAI" : gemini?.active ? "Gemini" : "No key"}
+          description={
+            openai?.active
+              ? "OpenAI API key"
+              : connection
+                ? CONNECTION_LABEL[connection]
+                : "Chat, search and FAQs need one"
+          }
           icon={KeyRound}
         />
         <StatCard
@@ -111,11 +118,21 @@ export default async function AdminAiPage() {
           <CardHeader>
             <CardTitle>Provider keys</CardTitle>
             <CardDescription>
-              Shared by every project. There&apos;s no fallback: if a key is off, that feature
-              stops for everyone.
+              Shared by every project. Use OpenAI or Gemini, one at a time. There&apos;s no
+              fallback: if a key is off, that feature stops for everyone. After switching between
+              them, re-index every project that has knowledge.
             </CardDescription>
           </CardHeader>
           <CardContent className="divide-y">
+            <ProviderKeyRow
+              provider="openai"
+              name="OpenAI"
+              purpose="Chat answers, question search, knowledge indexing and FAQ generation."
+              configured={Boolean(openai?.encrypted_key)}
+              active={openai?.active ?? false}
+              updatedAtLabel={openai?.updated_at ? formatStableDate(openai.updated_at) : null}
+              replaces={gemini?.active ? "Gemini" : null}
+            />
             <ProviderKeyRow
               provider="gemini"
               name="Gemini"
@@ -124,11 +141,12 @@ export default async function AdminAiPage() {
               active={gemini?.active ?? false}
               connection={connection ? CONNECTION_LABEL[connection] : null}
               updatedAtLabel={gemini?.updated_at ? formatStableDate(gemini.updated_at) : null}
+              replaces={openai?.active ? "OpenAI" : null}
             />
             <ProviderKeyRow
               provider="firecrawl"
               name="Firecrawl"
-              purpose="Crawling client websites when importing knowledge."
+              purpose="Crawling websites when importing knowledge."
               configured={Boolean(firecrawl?.encrypted_key)}
               active={firecrawl?.active ?? false}
               updatedAtLabel={firecrawl?.updated_at ? formatStableDate(firecrawl.updated_at) : null}
@@ -142,7 +160,8 @@ export default async function AdminAiPage() {
               <CardTitle>Default chat model</CardTitle>
               <CardDescription>
                 Used for chat answers and FAQ generation in every project that hasn&apos;t
-                chosen its own.
+                chosen its own. The list comes straight from your AI provider, so new models
+                appear on their own.
               </CardDescription>
             </CardHeader>
             <CardContent>

@@ -15,7 +15,7 @@ export type ChatErrorBody = {
 
 const OTHER_REASONS: Record<string, string> = {
   provider_unavailable:
-    "No AI provider key is configured. Ask a SnapBot admin to add one in Admin → Provider Keys.",
+    "No AI provider key is configured. Ask a SnapBot admin to add one in Admin → AI and keys.",
   maintenance: "Chat is paused for maintenance. Please try again shortly.",
   session_in_flight: "Another message is still being processed. Please wait for it to finish.",
   not_member: "You don't have access to this organization's chat.",

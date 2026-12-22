@@ -158,7 +158,7 @@ async function runImportJob(
 
   try {
     const firecrawlKey = await resolveApiKey("firecrawl");
-    const geminiKey = await resolveApiKey("gemini");
+    const geminiKey = await resolveApiKey("ai");
 
     const pages = await crawlWebsite(job.source_url, firecrawlKey);
     const pageRecords = buildPageRecords(jobId, pages);
@@ -378,7 +378,7 @@ export async function runFileImportJob(jobId: string): Promise<void> {
     .eq("id", jobId);
 
   try {
-    const geminiKey = await resolveApiKey("gemini");
+    const geminiKey = await resolveApiKey("ai");
 
     const buffer = await downloadUploadedFile(admin, fileJob.file_path);
     const { content } = await parseUploadedFile(buffer, fileJob.file_type);

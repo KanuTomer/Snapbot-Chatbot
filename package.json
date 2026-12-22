@@ -1,7 +1,7 @@
 {
   "name": "snapbot",
-  "version": "2.0.0",
-  "description": "Self-hosted website chatbot that answers from your own content, built with Next.js, Supabase and Gemini",
+  "version": "2.1.0",
+  "description": "Self-hosted website chatbot that answers from your own content, built with Next.js, Supabase, and OpenAI or Gemini",
   "license": "MIT",
   "repository": {
     "type": "git",

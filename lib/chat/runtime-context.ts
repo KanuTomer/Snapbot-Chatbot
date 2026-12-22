@@ -136,7 +136,7 @@ function runtimeFromPayload(
     throw new ProviderError(
       "gemini",
       "key_resolution",
-      new Error("A validated Gemini API key is not configured")
+      new Error("A validated AI provider API key is not configured")
     );
   }
   return {

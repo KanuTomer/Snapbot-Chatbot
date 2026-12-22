@@ -8,8 +8,8 @@ export function requireProvidedApiKey(
   return apiKey;
 }
 
-export const GEMINI_KEY_REQUIRED =
-  "Gemini API key is required. Configure a platform key in Admin → Provider Keys.";
+export const AI_KEY_REQUIRED =
+  "An AI provider key is required. Add an OpenAI or Gemini API key in Admin → AI and keys.";
 
 export const FIRECRAWL_KEY_REQUIRED =
-  "Firecrawl API key is not configured. Add an active key in Admin → Provider Keys.";
+  "Firecrawl API key is not configured. Add an active key in Admin → AI and keys.";

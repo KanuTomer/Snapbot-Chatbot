@@ -2,7 +2,16 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
-## 2.0.0 - Unreleased
+## 2.1.0 - Unreleased
+
+### Added
+
+- OpenAI as an AI provider for chat, search, FAQ generation and lead analysis.
+  One AI provider is active at a time; re-index projects after switching.
+- The model list is read live from the provider, with retirement dates where
+  OpenAI announces them. Saving a key picks a suitable default model.
+
+## 2.0.0 - 2026-12-22
 
 SnapBot is now a self-hosted tool for one team, without plans or billing.
 

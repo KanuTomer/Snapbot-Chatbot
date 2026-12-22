@@ -60,7 +60,7 @@ export async function processFaqGeneration(faqSetId: string): Promise<void> {
     }
 
     const content = buildContentFromPages(pages);
-    const geminiKey = await resolveApiKey("gemini");
+    const geminiKey = await resolveApiKey("ai");
     const chatModel = await getOrgChatModel(faqSet.organization_id);
     const generatedFaqs = await generateFaqsFromContent(
       content,

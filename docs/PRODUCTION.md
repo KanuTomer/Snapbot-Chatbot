@@ -60,8 +60,10 @@ real values or expose server-only variables through `NEXT_PUBLIC_*` names.
 Email alerts to admins need both `RESEND_API_KEY` and `EMAIL_FROM`. The other
 optional variables are described in `.env.example`.
 
-Add the Gemini and Firecrawl keys in the dashboard after an admin signs in,
-under **Admin → AI and keys**. Keys are validated, then encrypted in the
+Add an OpenAI or Gemini key, and a Firecrawl key, in the dashboard after an admin
+signs in, under **Admin → AI and keys**. One AI provider is active at a time.
+Their search indexes are not compatible, so after switching, re-index every
+project that has knowledge. Keys are validated, then encrypted in the
 database; they are not environment variables.
 
 ## 4. Deploy the application

@@ -6,6 +6,8 @@ import {
   type ThinkingConfig,
 } from "@google/genai";
 
+import { createOpenAIClient, isOpenAICredential } from "@/lib/openai/client";
+
 export const DEFAULT_VERTEX_LOCATION = "global";
 
 export type VertexCredential = {
@@ -86,8 +88,8 @@ function cacheKey(credential: string, location: string): string {
 }
 
 /**
- * Builds a Vertex AI client for a service-account JSON and a Gemini Developer
- * API client for a plain API key. Clients are cached so Vertex access tokens
+ * Builds a Vertex AI client for a service-account JSON, an OpenAI-backed one
+ * for an OpenAI key, and a Gemini Developer API client for any other key. Clients are cached so Vertex access tokens
  * are reused across requests.
  */
 export function createGenAIClient(
@@ -95,6 +97,8 @@ export function createGenAIClient(
   options: { location?: string } = {}
 ): GoogleGenAI {
   const trimmed = credential.trim();
+  if (isOpenAICredential(trimmed)) return createOpenAIClient(trimmed);
+
   const vertex = parseVertexCredential(trimmed);
   const location = vertex ? options.location ?? vertexLocation() : "";
   const key = cacheKey(trimmed, location);

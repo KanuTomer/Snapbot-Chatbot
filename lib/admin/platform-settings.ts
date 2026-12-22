@@ -2,9 +2,11 @@ import { isVertexCredential } from "@/lib/gemini/genai-client";
 import {
   listGeminiGenerativeModels,
   listVertexGenerativeModels,
-  type GeminiModelOption,
 } from "@/lib/gemini/list-models";
-import { getPlatformGeminiKey } from "@/lib/providers/platform-key";
+import { isOpenAICredential } from "@/lib/openai/client";
+import { isOpenAIChatModel, listOpenAIModels } from "@/lib/openai/list-models";
+import { getPlatformAiKey } from "@/lib/providers/platform-key";
+import type { ModelOption } from "@/lib/admin/model-options";
 import { FALLBACK_MODEL } from "@/lib/system/default-ai-model";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -25,22 +27,25 @@ const NON_CHAT_MODEL = /(tts|image|imagen|banana|transcribe|live|audio|translate
 
 /** Whether a model id can run a text chatbot. */
 export function isChatModelId(id: string): boolean {
-  return !NON_CHAT_MODEL.test(id);
+  return id.startsWith("gemini") ? !NON_CHAT_MODEL.test(id) : isOpenAIChatModel(id);
 }
 
-/** Models the platform Gemini key can use, for the default-model picker. */
+/** Models the active AI key can use right now, for the default-model picker. */
 export async function loadModelOptions(): Promise<{
-  models: GeminiModelOption[];
+  models: Omit<ModelOption, "chat">[];
   modelsError?: string;
 }> {
-  const platformKey = await getPlatformGeminiKey();
+  const platformKey = await getPlatformAiKey();
   if (!platformKey) {
     return {
       models: [],
-      modelsError: "No active Gemini key. Add one under Providers first.",
+      modelsError: "No active AI key. Add an OpenAI or Gemini key first.",
     };
   }
   try {
+    if (isOpenAICredential(platformKey)) {
+      return { models: await listOpenAIModels(platformKey) };
+    }
     const models = isVertexCredential(platformKey)
       ? await listVertexGenerativeModels(platformKey)
       : await listGeminiGenerativeModels(platformKey);
@@ -48,14 +53,14 @@ export async function loadModelOptions(): Promise<{
   } catch (error) {
     return {
       models: [],
-      modelsError: error instanceof Error ? error.message : "Failed to load Gemini models",
+      modelsError: error instanceof Error ? error.message : "Failed to load the model list",
     };
   }
 }
 
-/** How platform chat reaches Gemini: a Vertex AI service account or a Gemini API key. */
+/** How chat reaches Gemini: a Vertex AI service account or a Gemini API key. */
 export async function loadGeminiConnection(): Promise<"vertex" | "api_key" | null> {
-  const key = await getPlatformGeminiKey();
-  if (!key) return null;
+  const key = await getPlatformAiKey();
+  if (!key || isOpenAICredential(key)) return null;
   return isVertexCredential(key) ? "vertex" : "api_key";
 }

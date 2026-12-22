@@ -9,12 +9,14 @@ import {
   vertexEmbeddingLocation,
 } from "@/lib/gemini/genai-client";
 import {
-  GEMINI_KEY_REQUIRED,
+  AI_KEY_REQUIRED,
   requireProvidedApiKey,
 } from "@/lib/providers/require-api-key";
+import { aiProviderForKey } from "@/lib/openai/client";
 import { wrapProviderError } from "@/lib/providers/provider-error";
 
 export const EMBEDDING_MODEL = "gemini-embedding-001";
+export const OPENAI_EMBEDDING_MODEL = "text-embedding-3-small";
 export const EMBEDDING_DIMENSION = 768;
 
 export type EmbeddingTask = "document" | "query";
@@ -46,9 +48,11 @@ export async function embedText(
   apiKey?: string,
   options: { signal?: AbortSignal; usageTag?: AiUsageTag } = {}
 ): Promise<number[]> {
+  const model =
+    aiProviderForKey(apiKey) === "openai" ? OPENAI_EMBEDDING_MODEL : EMBEDDING_MODEL;
   try {
     const ai = createGenAIClient(
-      requireProvidedApiKey(apiKey, GEMINI_KEY_REQUIRED),
+      requireProvidedApiKey(apiKey, AI_KEY_REQUIRED),
       { location: vertexEmbeddingLocation() }
     );
 
@@ -57,7 +61,7 @@ export async function embedText(
       geminiEmbeddingTimeoutMs(),
       (abortSignal) =>
         ai.models.embedContent({
-          model: EMBEDDING_MODEL,
+          model,
           contents: text,
           config: {
             taskType: TASK_TYPES[task],
@@ -71,7 +75,7 @@ export async function embedText(
     // Vertex reports the input token count; estimate it if missing.
     const tokenCount = response.embeddings?.[0]?.statistics?.tokenCount;
     recordAiUsage(options.usageTag, {
-      model: EMBEDDING_MODEL,
+      model,
       inputTokens: tokenCount ?? estimateTokens(text),
       estimated: tokenCount === undefined,
     });
@@ -79,14 +83,14 @@ export async function embedText(
     const values = response.embeddings?.[0]?.values;
 
     if (!values || values.length !== EMBEDDING_DIMENSION) {
-      throw new Error("Invalid embedding response from Gemini");
+      throw new Error("Invalid embedding response");
     }
 
     return normalizeEmbedding(values);
   } catch (error) {
     // A client disconnect is not a provider failure; don't alert on it.
     if (options.signal?.aborted && isAbortError(error)) throw error;
-    throw wrapProviderError("gemini", "embedding", error);
+    throw wrapProviderError(aiProviderForKey(apiKey), "embedding", error);
   }
 }
 

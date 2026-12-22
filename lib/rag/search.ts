@@ -1,5 +1,6 @@
 import type { AiUsageSource } from "@/lib/ai-usage/record";
 import { embedText } from "@/lib/gemini/embeddings";
+import { aiProviderForKey } from "@/lib/openai/client";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { toPgVector } from "@/lib/rag/vector";
 import type { RetrievalResult } from "@/types";
@@ -15,6 +16,13 @@ type SearchOptions = {
   /** Who the search is for. Defaults to staff in the dashboard, which doesn't count as spend. */
   usageSource?: AiUsageSource;
 };
+
+/**
+ * The similarity threshold is set on Gemini's scale. OpenAI's embeddings score
+ * related text lower (roughly 0.3–0.6), so the same setting is scaled down for
+ * them: the default of 0.50 becomes 0.30.
+ */
+const OPENAI_SIMILARITY_SCALE = 0.6;
 
 type MatchRow = {
   id: string;
@@ -69,7 +77,8 @@ export async function searchSimilarChunks(
     query_embedding: toPgVector(queryEmbedding),
     match_organization_id: orgId,
     match_count: limit,
-    match_threshold: threshold,
+    match_threshold:
+      aiProviderForKey(apiKey) === "openai" ? threshold * OPENAI_SIMILARITY_SCALE : threshold,
     filter_import_job_id: importJobId ?? undefined,
   });
   onTiming?.("search", Math.round(performance.now() - searchStart));

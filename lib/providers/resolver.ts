@@ -1,17 +1,10 @@
-import type { ApiProvider } from "@/types";
-
 import { decrypt } from "@/lib/crypto/encrypt";
 import { createAdminClient } from "@/lib/supabase/admin";
 
-import { localGeminiCredential } from "./local-dev";
+import { getPlatformAiKey } from "./platform-key";
 import { ProviderError } from "./provider-error";
 
-async function resolvePlatformKey(provider: ApiProvider): Promise<string> {
-  if (provider === "gemini") {
-    const local = localGeminiCredential();
-    if (local) return local;
-  }
-
+async function resolvePlatformKey(provider: "firecrawl"): Promise<string> {
   const admin = createAdminClient();
 
   const { data: platformKey } = await admin
@@ -25,17 +18,29 @@ async function resolvePlatformKey(provider: ApiProvider): Promise<string> {
     return decrypt(platformKey.encrypted_key);
   }
 
-  const label = provider === "gemini" ? "Gemini" : "Firecrawl";
   throw new ProviderError(
     provider,
     "key_resolution",
     new Error(
-      `${label} platform API key is not configured. Add an active key in Admin → Provider Keys.`
+      "Firecrawl platform API key is not configured. Add an active key in Admin → AI and keys."
     )
   );
 }
 
-/** Provider keys are platform-wide (Admin → Provider Keys). */
-export async function resolveApiKey(provider: ApiProvider): Promise<string> {
-  return resolvePlatformKey(provider);
+async function resolveAiKey(): Promise<string> {
+  const key = await getPlatformAiKey();
+  if (key) return key;
+  throw new ProviderError(
+    "gemini",
+    "key_resolution",
+    new Error("No AI provider API key is active. Add one in Admin → AI and keys.")
+  );
+}
+
+/**
+ * Provider keys are platform-wide (Admin → AI and keys). "ai" is whichever of
+ * Gemini and OpenAI is active; the key itself says which one it is.
+ */
+export async function resolveApiKey(provider: "ai" | "firecrawl"): Promise<string> {
+  return provider === "ai" ? resolveAiKey() : resolvePlatformKey(provider);
 }

@@ -12,9 +12,11 @@ import {
   qualificationAnalysisSchema,
   type QualificationAnalysis,
 } from "@/lib/qualification/schema";
+import { aiProviderForKey } from "@/lib/openai/client";
+import { getDefaultChatModel } from "@/lib/system/default-ai-model";
 import { wrapProviderError } from "@/lib/providers/provider-error";
 import {
-  GEMINI_KEY_REQUIRED,
+  AI_KEY_REQUIRED,
   requireProvidedApiKey,
 } from "@/lib/providers/require-api-key";
 
@@ -107,11 +109,15 @@ export async function generateQualificationAnalysis(
   apiKey?: string,
   usageTag?: AiUsageTag
 ): Promise<{ analysis: QualificationAnalysis; model: string }> {
-  const model = getQualificationModel();
+  // QUALIFICATION_MODEL is a Gemini model; with OpenAI, use the default chat model.
+  const model =
+    aiProviderForKey(apiKey) === "openai"
+      ? await getDefaultChatModel()
+      : getQualificationModel();
 
   try {
     const ai = createGenAIClient(
-      requireProvidedApiKey(apiKey, GEMINI_KEY_REQUIRED)
+      requireProvidedApiKey(apiKey, AI_KEY_REQUIRED)
     );
 
     const result = await ai.models.generateContent({
@@ -128,6 +134,6 @@ export async function generateQualificationAnalysis(
 
     return { analysis: parsed, model };
   } catch (error) {
-    throw wrapProviderError("gemini", "qualification", error);
+    throw wrapProviderError(aiProviderForKey(apiKey), "qualification", error);
   }
 }

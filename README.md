@@ -2,8 +2,8 @@
 
 SnapBot is an open-source, self-hosted website chatbot. It imports your website
 and files, answers visitors' questions from that content with citations, and
-runs on any site through one script tag. It is built with Next.js, Supabase and
-Google Gemini.
+runs on any site through one script tag. It is built with Next.js and
+Supabase, and works with OpenAI or Google Gemini.
 
 One installation is a workspace for one team. The team can run any number of
 projects, each with its own knowledge, chatbot and widget. There are no plans,
@@ -19,6 +19,8 @@ billing or public sign-up: you bring your own keys and invite who you want.
   reply wording, with workspace defaults and per-project overrides.
 - **Analytics (off by default, per project):** conversation history, visitor
   insights, and AI lead qualification and scoring.
+- **Choice of AI provider:** OpenAI or Gemini, with the model list read live from
+  the provider.
 - **AI spend tracking:** cost per project, with manual or monthly cycles.
 - **Security:** approved widget origins, short-lived signed visitor sessions,
   layered rate limits, row-level security, and provider keys encrypted at rest.
@@ -26,8 +28,8 @@ billing or public sign-up: you bring your own keys and invite who you want.
 
 ## Quick start
 
-You need Node.js 22, npm, a [Supabase](https://supabase.com) project and a
-Gemini API key (or a Vertex AI service account). Website imports also need a
+You need Node.js 22, npm, a [Supabase](https://supabase.com) project, and an
+OpenAI or Gemini API key (a Vertex AI service account also works). Website imports also need a
 [Firecrawl](https://www.firecrawl.dev) key.
 
 ```bash
@@ -49,8 +51,8 @@ Nobody can use the dashboard until you do. Then start the app:
 npm run dev
 ```
 
-Sign in at <http://localhost:3000>, add your Gemini and Firecrawl keys under
-**Admin → AI and keys**, and create a project.
+Sign in at <http://localhost:3000>, add your OpenAI or Gemini key, and a
+Firecrawl key, under **Admin → AI and keys**, and create a project.
 
 The [deployment guide](docs/PRODUCTION.md) covers hosting, widget origins and
 the background worker.

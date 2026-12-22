@@ -23,6 +23,8 @@ type ProviderKeyRowProps = {
   /** e.g. "Vertex AI service account". */
   connection?: string | null;
   updatedAtLabel?: string | null;
+  /** The other AI provider, when it is on: turning this one on turns it off. */
+  replaces?: string | null;
 };
 
 /** One platform provider: its status at a glance, with the key form only when replacing. */
@@ -34,11 +36,15 @@ export function ProviderKeyRow({
   active,
   connection,
   updatedAtLabel,
+  replaces,
 }: ProviderKeyRowProps) {
-  const [editing, setEditing] = useState(!configured);
+  const [editing, setEditing] = useState(!configured && !replaces);
   const [pending, startTransition] = useTransition();
   const [confirmingOff, setConfirmingOff] = useState(false);
+  const [confirmingSwitch, setConfirmingSwitch] = useState(false);
   const [formToSave, setFormToSave] = useState<HTMLFormElement | null>(null);
+
+  const switchWarning = `${replaces} turns off for every project. Search uses a different index with ${name}, so re-index each project that already has knowledge, or its answers will be wrong.`;
 
   function saveKey(form: HTMLFormElement) {
     const key = String(new FormData(form).get("apiKey") ?? "");
@@ -69,7 +75,7 @@ export function ProviderKeyRow({
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium">{name}</span>
             {!configured ? (
-              <Badge variant="destructive">No key</Badge>
+              <Badge variant={replaces ? "outline" : "destructive"}>No key</Badge>
             ) : active ? (
               <Badge variant="secondary">Active</Badge>
             ) : (
@@ -85,6 +91,16 @@ export function ProviderKeyRow({
             </p>
           )}
         </div>
+        {!configured && replaces && (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={pending}
+            onClick={() => setEditing((value) => !value)}
+          >
+            {editing ? "Cancel" : "Add key"}
+          </Button>
+        )}
         {configured && (
           <div className="flex shrink-0 gap-2">
             <Button
@@ -99,7 +115,11 @@ export function ProviderKeyRow({
               variant="ghost"
               size="sm"
               disabled={pending}
-              onClick={() => (active ? setConfirmingOff(true) : toggleActive())}
+              onClick={() => {
+                if (active) setConfirmingOff(true);
+                else if (replaces) setConfirmingSwitch(true);
+                else toggleActive();
+              }}
             >
               {active ? "Turn off" : "Turn on"}
             </Button>
@@ -112,8 +132,8 @@ export function ProviderKeyRow({
           className="space-y-2 rounded-lg border bg-muted/30 p-3"
           onSubmit={(event) => {
             event.preventDefault();
-            // Only a working key is being replaced; a first key has nothing to break.
-            if (configured) setFormToSave(event.currentTarget);
+            // Only ask when a working key is affected; a first key has nothing to break.
+            if (configured || replaces) setFormToSave(event.currentTarget);
             else saveKey(event.currentTarget);
           }}
         >
@@ -159,13 +179,26 @@ export function ProviderKeyRow({
         onConfirm={toggleActive}
       />
       <ConfirmDialog
+        open={confirmingSwitch}
+        onOpenChange={setConfirmingSwitch}
+        title={`Switch from ${replaces} to ${name}?`}
+        description={switchWarning}
+        confirmLabel={`Switch to ${name}`}
+        destructive
+        onConfirm={toggleActive}
+      />
+      <ConfirmDialog
         open={formToSave !== null}
         onOpenChange={(open) => {
           if (!open) setFormToSave(null);
         }}
-        title={`Replace the ${name} key?`}
-        description="Every project starts using the new key straight away, and the old one can't be recovered from here."
-        confirmLabel="Replace key"
+        title={replaces ? `Switch from ${replaces} to ${name}?` : `Replace the ${name} key?`}
+        description={
+          replaces
+            ? switchWarning
+            : "Every project starts using the new key straight away, and the old one can't be recovered from here."
+        }
+        confirmLabel={replaces ? `Switch to ${name}` : "Replace key"}
         destructive
         onConfirm={() => {
           if (formToSave) saveKey(formToSave);
